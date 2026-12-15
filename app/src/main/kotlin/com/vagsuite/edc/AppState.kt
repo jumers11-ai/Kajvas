@@ -95,7 +95,7 @@ class FlashJob {
     var percent: Int by mutableStateOf(0)
     var running: Boolean by mutableStateOf(false)
     var isWrite: Boolean by mutableStateOf(false)
-    var status: String by mutableStateOf("Ignition on, engine off, cable in the OBD socket.")
+    var status: String by mutableStateOf("Zapłon włączony, silnik zgaszony, kabel w gnieździe OBD.")
     var statusKind: FlashStatus by mutableStateOf(FlashStatus.Normal)
     var startedAtMs: Long by mutableStateOf(0L)
     var elapsedMs: Long by mutableStateOf(0L)
@@ -359,7 +359,13 @@ class AppState(app: Application) : AndroidViewModel(app) {
         var n = 0
         while (n++ < 200) {
             val line = liveLines.poll() ?: break
-            logLine(line, error = line.contains("error", ignoreCase = true) || line.contains("lost", ignoreCase = true))
+            // Igły polskie, bo linie dokładane przez interfejs są po polsku; angielskie zostają dla
+            // komunikatów pochodzących wprost z rdzenia.
+            logLine(
+                line,
+                error = listOf("error", "lost", "nie udało", "utracono", "błąd", "nie powiod", "brak odpowiedzi")
+                    .any { line.contains(it, ignoreCase = true) },
+            )
         }
     }
 

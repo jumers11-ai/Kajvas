@@ -240,7 +240,7 @@ private fun RowScope.NavTab(
         selected = selected,
         enabled = enabled,
         onClick = { state.goRoot(target) },
-        icon = { Text(glyph, fontSize = 17.sp) },
+        icon = { Text(glyph, style = MaterialTheme.typography.titleMedium) },
         label = { Text(label, style = MaterialTheme.typography.labelSmall) },
         colors = NavigationBarItemDefaults.colors(
             selectedIconColor = MaterialTheme.colorScheme.primary,

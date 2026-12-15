@@ -40,15 +40,12 @@ import androidx.compose.ui.unit.dp
 import com.vagsuite.edc.AppState
 import com.vagsuite.edc.KeepAliveService
 import com.vagsuite.edc.LiveBus
+import com.vagsuite.edc.LiveSession
 import com.vagsuite.edc.Screen
 import com.vagsuite.edc.usb.UsbConnector
 import vagsuite.kline.FastGroup
 import vagsuite.kline.LiveReader
-import vagsuite.kline.LiveReaderListener
 import vagsuite.kline.MeasuringBlocks
-import vagsuite.kline.MeasuredValue
-import java.io.ByteArrayOutputStream
-import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -81,97 +78,19 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
     LaunchedEffectRefreshDevices(context) { devices = it }
 
     fun start() {
-        if (state.liveReader != null) return
-        val sequence = selectedGroups
-        if (sequence.isEmpty()) {
+        if (selectedGroups.isEmpty()) {
             state.toast = "Wybierz najpierw co najmniej jeden blok pomiarowy."
             pickerOpen = true
             return
         }
-        LiveBus.reset()
-        LiveBus.postStatus("Łączenie…")
-        LiveBus.postRunning(true)
         shown.clear()
-
-        val r = LiveReader({ UsbConnector.open(context) }, sequence)
-        // Group 96 of a patched ECU is a raw RAM block: it only decodes with the same variable list the patch
-        // was built from (fastdiag_vars.txt, shipped in the app).
-        if (state.useFastGroup) {
-            try {
-                r.Fast = FastGroup.Load()
-            } catch (e: Exception) {
-                state.liveLines.add("Nie udało się wczytać listy zmiennych grupy szybkiej: ${e.message}")
-            }
-        }
-        r.Labels = LiveReader.LoadLabels()
-        r.TraceSink = { text -> state.liveLines.add("Zrzut K-line:\n$text") }
-        r.RecordingOpener = { _ ->
-            val buf = ByteArrayOutputStream()
-            state.liveRecording = buf
-            buf as OutputStream
-        }
-        r.Listener = object : LiveReaderListener {
-            override fun Connected(text: String) {
-                // Called on the reader thread: only the plain fields of LiveBus may be touched from here.
-                LiveBus.postStatus("Połączono ze sterownikiem 01 — silnik")
-                LiveBus.postEcuIdent(text)
-                state.liveLines.add("01 — silnik: $text")
-            }
-
-            override fun GroupRead(group: Int, time: Double, values: List<MeasuredValue>?, error: String?, rate: Double) {
-                LiveBus.postRate(rate)
-                if (error != null) {
-                    state.liveLines.add("grupa $group: $error")
-                    return
-                }
-                if (values != null) LiveBus.push(time, values)
-            }
-
-            override fun RecordingStarted(path: String) {
-                LiveBus.postRecording(path)
-                state.liveLines.add("Nagrywanie do $path")
-            }
-
-            override fun RecordingStopped(path: String, rows: Int) {
-                LiveBus.postRecording(null, rows)
-                state.liveLines.add("Nagrywanie zakończone: $rows wierszy")
-            }
-
-            override fun LinkLost(text: String) {
-                LiveBus.postStatus("Utracono połączenie — ponawiam")
-                state.liveLines.add(text)
-            }
-
-            override fun Ended(error: String?) {
-                LiveBus.postRunning(false)
-                LiveBus.postStatus(error ?: "Zatrzymano")
-                if (error != null) state.liveLines.add(error)
-            }
-        }
-        state.liveReader = r
-        state.runJob("Otwieranie kabla…") {
-            // UsbConnector.ensurePermission also satisfies Android 14+'s prerequisite for a connectedDevice
-            // foreground service; without it startForeground is refused and the process would be killed.
-            val problem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                val denied = UsbConnector.ensurePermission(context)
-                if (denied != null) denied else KeepAliveService.startAndAwait(context, "Zapis danych na żywo przez kabel KKL")
-            }
-            if (problem != null) {
-                LiveBus.postRunning(false)
-                LiveBus.postStatus(problem)
-                state.logLine(problem, error = true)
-                state.liveReader = null
-                KeepAliveService.stop(context)
-            } else {
-                r.Start()
-            }
-        }
+        LiveSession.start(state, context, selectedGroups, "Zapis danych na żywo przez kabel KKL")
     }
 
     fun stop() {
-        // stopLiveReader joins off the main thread and releases the keep-alive service; it is safe to call when
-        // the reader has already ended by itself.
-        state.stopLiveReader()
+        // LiveSession.stop dołącza wątek poza głównym i zwalnia usługę pierwszoplanową; wolno je wywołać także
+        // wtedy, gdy czytnik już sam się zakończył.
+        LiveSession.stop(state)
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

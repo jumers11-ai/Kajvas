@@ -63,6 +63,13 @@ val OkGreen = Color(0xFF4ADE80)
 val WarnAmber = Color(0xFFFFB020)
 val FailRed = Color(0xFFFF5A52)
 
+/**
+ * Obwódka zaznaczenia w siatce mapy. Osobny kolor, bo w edytorze trzeba rozróżnić trzy rzeczy naraz:
+ * biały pierścień (komórka na żywo), cyjan [Live] (kursor śladu z logu) i zaznaczenie. Bursztyn odpada,
+ * bo zlewa się z żółtymi komórkami mapy ciepła.
+ */
+val SelectionBlue = Color(0xFF4F9CF7)
+
 /** Tekst drugiego planu: opisy, jednostki, adresy. */
 val Muted = Color(0xFF8FA3B4)
 
@@ -118,7 +125,9 @@ private val AppTypography = Typography(
     titleSmall = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.6.sp),
     bodyLarge = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Normal, fontSize = 16.sp),
     bodyMedium = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Normal, fontSize = 14.sp),
-    bodySmall = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Normal, fontSize = 13.sp, color = Muted),
+    // Bez `color`: ten styl jest używany w obu wariantach, a wpisany na sztywno Muted dawał na jasnym tle
+    // kontrast poniżej progu czytelności. Kolor dobierają miejsca użycia (zwykle onSurfaceVariant).
+    bodySmall = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Normal, fontSize = 13.sp),
     labelLarge = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.8.sp),
     labelMedium = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.6.sp),
     labelSmall = TextStyle(fontFamily = Condensed, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.8.sp),

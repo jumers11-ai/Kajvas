@@ -1,6 +1,8 @@
 package com.vagsuite.edc.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +43,8 @@ fun HexScreen(
     onPoke: (address: Int, value: Int) -> Unit,
 ) {
     val rows = (image.size + 15) / 16
+    // Jeden wspólny stan przewijania w poziomie dla wszystkich wierszy (patrz niżej).
+    val bytesScroll = rememberScrollState()
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (initialAddress / 16).coerceIn(0, maxOf(0, rows - 1)))
     val scope = rememberCoroutineScope()
     var goto by remember { mutableStateOf("") }
@@ -82,7 +86,16 @@ fun HexScreen(
                 // reading `revision` makes the row redraw after an edit/undo
                 val rev = revision
                 val base = row * 16
-                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Wiersz 16 bajtów z adresem i kolumną ASCII ma około 460 dp, więc na telefonie 360 dp trzeba go
+                // przewijać w poziomie — inaczej kolumna ASCII jest ucięta. Wszystkie wiersze dzielą jeden stan
+                // przewijania, żeby adresy, bajty i znaki zostawały w jednej kolumnie.
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(bytesScroll)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = String.format("%05X", base),
                         style = TechStyle,

@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,16 +49,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vagsuite.edc.AppState
 import com.vagsuite.edc.LiveBus
+import com.vagsuite.edc.LiveSession
 import vagsuite.map.CellRef
 import vagsuite.map.CellSelection
 import vagsuite.map.MapEditSession
 import vagsuite.map.MapOps
 import vagsuite.map.MapTable
 import vagsuite.map.LogTrace
+import vagsuite.kline.FastGroup
+import vagsuite.kline.LiveReader
+import vagsuite.kline.MeasuringBlocks
 import vagsuite.map.MapTrace
 import vagsuite.map.ToolbarOp
 import vagsuite.map.TracePoint
 import vagsuite.map.ViewType
+import java.util.Locale
 
 /*
  * Edytor mapy: tabela z mapą ciepła jak w oryginale, nagłówki osi, zaznaczenie komórek i operacje z paska
@@ -68,7 +75,6 @@ import vagsuite.map.ViewType
  */
 
 /** Zaznaczenie: niebieski, żeby nie mylił się z cyjanem śladu z logu ani z białym pierścieniem na żywo. */
-private val SelectionBlue = Color(0xFF4F9CF7)
 
 /** Liczba w komórce i w nagłówku osi: mniejsza niż NumberStyle, bo komórka ma 54 x 30 dp. */
 private val CellNumberStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 10.sp)
@@ -77,6 +83,7 @@ private val AxisNumberStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeig
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
+    val context = LocalContext.current
     val session = state.session
     if (session == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("Nie otwarto pliku.") }
@@ -164,6 +171,45 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
         opsVersion++
         if (!r.ok && r.message.isNotBlank()) state.toast = r.message
         else if (r.changed > 0) state.toast = "Zmieniono " + plKomorek(r.changed)
+    }
+
+    // Bloki pomiarowe, które niosą kanały pasujące do osi TEJ mapy — żeby „Śledź teraz" nie wymagało od
+    // użytkownika ustalania numerów grup. Liczone raz na mapę; katalog zależy tylko od pliku etykiet.
+    val blocksForThisMap = remember(symbol.Varname, symbol.Flash_start_address, state.useFastGroup) {
+        val catalogue = MeasuringBlocks.catalogue(
+            LiveReader.LoadLabels(),
+            if (state.useFastGroup) runCatching { FastGroup.Load() }.getOrNull() else null,
+        )
+        MeasuringBlocks.blocksForAxes(
+            catalogue,
+            table.xAxisName, table.xAxisUnits,
+            table.yAxisName, table.yAxisUnits,
+        )
+    }
+
+    fun traceNow() {
+        if (LiveBus.running) {
+            LiveSession.stop(state)
+            return
+        }
+        if (blocksForThisMap.isEmpty()) {
+            state.toast = "Nie wiadomo, który blok pomiarowy niesie osie tej mapy " +
+                "(${table.xAxisName.ifBlank { "oś X" }} / ${table.yAxisName.ifBlank { "oś Y" }}). " +
+                "Uruchom odczyt na ekranie „Na żywo” i wybierz bloki ręcznie."
+            return
+        }
+        traceOn = true
+        val started = LiveSession.start(
+            state,
+            context,
+            blocksForThisMap,
+            "Ślad na mapie ${symbol.Varname} przez kabel KKL",
+        )
+        if (started) {
+            state.toast = "Czytam " +
+                blocksForThisMap.joinToString(", ") { String.format(Locale.ROOT, "%03d", it) } +
+                " — wartości pojawią się na mapie po połączeniu."
+        }
     }
 
     fun saveToImage() {
@@ -307,6 +353,17 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
+                // Jedno dotknięcie: połącz ze sterownikiem i pokaż bieżące wartości na tej mapie.
+                if (trace.isAvailable) {
+                    if (LiveBus.running) {
+                        OutlinedButton(onClick = { traceNow() }) { OpLabel("Zatrzymaj ślad") }
+                    } else {
+                        Button(
+                            onClick = { traceNow() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Live, contentColor = Color(0xFF00242E)),
+                        ) { OpLabel("Śledź teraz") }
+                    }
+                }
                 OutlinedButton(onClick = { state.back() }) { OpLabel("Wstecz") }
                 OutlinedButton(onClick = {
                     state.go(com.vagsuite.edc.Screen.Hex(table.address))

@@ -1,9 +1,10 @@
 <resources>
-    <!-- Kolory paska stanu i tła okna muszą zgadzać się z grafitem z Theme.kt, inaczej przy starcie
-         mignie biała plansza. -->
-    <style name="Theme.VagEdc" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#0B0E11</item>
-        <item name="android:navigationBarColor">#0B0E11</item>
-        <item name="android:windowBackground">#0B0E11</item>
+    <!-- Wariant jasny (praca w pełnym słońcu): kolory muszą zgadzać się z LightScheme w Theme.kt, inaczej nad
+         kremowym interfejsem zostaje ciemny pasek stanu. Wariant ciemny leży w values-night/. -->
+    <style name="Theme.VagEdc" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#F4F1EA</item>
+        <item name="android:navigationBarColor">#F4F1EA</item>
+        <item name="android:windowBackground">#F4F1EA</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

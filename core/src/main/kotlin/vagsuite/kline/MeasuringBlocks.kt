@@ -90,4 +90,65 @@ object MeasuringBlocks {
     fun channelName(block: MeasuringBlock, index: Int): String =
         block.channels.getOrNull(index - 1)
             ?: String.format(java.util.Locale.ROOT, "%03d.%d", block.group, index)
+    /**
+     * Which measuring blocks carry the channels a map's axes need, so a live trace can be started for one map
+     * without the user working out the group numbers.
+     *
+     * A block that covers BOTH axes wins, because reading one group refreshes faster than two; otherwise one
+     * block per axis is returned, X first. An axis nothing matches contributes nothing, and when neither axis
+     * matches the list is empty — the caller must then say so rather than reading an arbitrary group.
+     *
+     * Matching is the same as for the trace from a log ([vagsuite.map.LogTrace.autoChannel]), on the channel
+     * names from the label file; the label file carries no units, so only the names take part.
+     */
+    fun blocksForAxes(
+        catalogue: List<MeasuringBlock>,
+        xAxisName: String?,
+        xAxisUnits: String?,
+        yAxisName: String?,
+        yAxisUnits: String?,
+    ): List<Int> {
+        val forX = bestBlock(catalogue, xAxisName, xAxisUnits)
+        val forY = bestBlock(catalogue, yAxisName, yAxisUnits)
+
+        // One group that answers both axes at once: look for a block whose channels match each of them.
+        for (b in catalogue) {
+            if (b.channels.isEmpty()) continue
+            val x = channelMatching(b, xAxisName, xAxisUnits)
+            val y = channelMatching(b, yAxisName, yAxisUnits)
+            if (x != null && y != null && x != y) return listOf(b.group)
+        }
+
+        val out = ArrayList<Int>(2)
+        if (forX != null) out.add(forX)
+        if (forY != null && forY != forX) out.add(forY)
+        return out
+    }
+
+    /** The block whose channels best match one axis, or null when nothing matches. */
+    private fun bestBlock(catalogue: List<MeasuringBlock>, axisName: String?, axisUnits: String?): Int? {
+        for (b in catalogue) {
+            if (b.channels.isEmpty()) continue
+            if (channelMatching(b, axisName, axisUnits) != null) return b.group
+        }
+        return null
+    }
+
+    /** The name of the channel of [block] that matches the axis, or null. */
+    fun channelMatching(block: MeasuringBlock, axisName: String?, axisUnits: String?): String? {
+        if (block.channels.isEmpty()) return null
+        val channels = block.channels.map { NamedChannel(it) }
+        return vagsuite.map.LogTrace.autoChannel(channels, axisName, axisUnits)?.name
+    }
+
+    /** A channel known only by its name — the label file carries no units. */
+    private class NamedChannel(override val name: String) : vagsuite.map.TraceChannel {
+        override val unit: String get() = ""
+        override val time: DoubleArray get() = EmptyTimes
+        override fun valueAt(t: Double): Double = Double.NaN
+        override fun indexAtOrBefore(t: Double): Int = -1
+    }
+
+    private val EmptyTimes = DoubleArray(0)
+
 }

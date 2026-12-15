@@ -61,5 +61,34 @@ fun main() {
     val bare = MeasuringBlocks.catalogue(null)
     eq(bare.size, 7, "without labels only the readable-but-unnamed groups are offered")
 
+    // --- dobór bloków do osi mapy: to, czym działa przycisk „Śledź teraz"
+    // Mapa obroty x dawka: oba kanały niesie grupa 001, więc ma wystarczyć jedna grupa.
+    val both = MeasuringBlocks.blocksForAxes(cat, "Engine speed", "/min", "Injected quantity", "mg/str")
+    eq(both.size, 1, "obroty x dawka mieszczą się w jednej grupie, dostałem $both")
+    eq(both[0], 1, "to jest grupa 001")
+
+    // Oś, której nic nie niesie, nie dokłada grupy; gdy nie pasuje żadna — lista jest pusta, a nie losowa.
+    val none = MeasuringBlocks.blocksForAxes(cat, "Zupelnie nieznana os", "xyz", "Druga nieznana", "qqq")
+    check(none.isEmpty(), "dla nieznanych osi nie zgadujemy grupy, dostałem $none")
+
+    val onlyX = MeasuringBlocks.blocksForAxes(cat, "Engine speed", "/min", "Nieznana os", "qqq")
+    eq(onlyX.size, 1, "gdy pasuje tylko jedna oś, wraca jedna grupa, dostałem $onlyX")
+
+    // Dwie osie z różnych grup dają najwyżej dwie grupy i nigdy duplikatu.
+    val two = MeasuringBlocks.blocksForAxes(cat, "Engine speed", "/min", "Coolant temp", "°C")
+    check(two.size in 1..2, "najwyżej dwie grupy, dostałem $two")
+    eq(two.distinct().size, two.size, "bez duplikatów")
+
+    // channelMatching wskazuje konkretny kanał, nie tylko grupę.
+    eq(
+        MeasuringBlocks.channelMatching(cat.first { it.group == 1 }, "Engine speed", "/min"),
+        "Engine speed",
+        "kanał dopasowany do osi obrotów",
+    )
+    check(
+        MeasuringBlocks.channelMatching(cat.first { it.group == 14 }, "Engine speed", "/min") == null,
+        "grupa bez nazw kanałów nie dopasowuje niczego",
+    )
+
     println("MeasuringBlocksSelfTest OK ($checks checks, ${cat.size} blocks, ${catFast.count { it.fast }} fast)")
 }

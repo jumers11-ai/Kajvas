@@ -120,7 +120,7 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
         if (text == null || LogViewerInbox.stamp == loadedStamp) return@LaunchedEffect
         loadedStamp = LogViewerInbox.stamp
         val name = LogViewerInbox.csvName
-        state.runJob("Reading $name…") {
+        state.runJob("Wczytywanie $name…") {
             val parsed = try {
                 withContext(Dispatchers.Default) { VcdsLogReader.parse(text, name, name.substringBeforeLast('.')) }
             } catch (e: Exception) {

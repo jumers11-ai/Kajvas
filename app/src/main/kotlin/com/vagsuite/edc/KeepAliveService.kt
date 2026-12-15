@@ -117,7 +117,7 @@ class KeepAliveService : Service() {
             while (System.currentTimeMillis() < deadline) {
                 startError?.let { return it }
                 if (isRunning) return null
-                try { Thread.sleep(50) } catch (_: InterruptedException) { return "interrupted" }
+                try { Thread.sleep(50) } catch (_: InterruptedException) { return "przerwano" }
             }
             return startError ?: "usługa pierwszoplanowa nie wystartowała w ciągu ${timeoutMs} ms"
         }
