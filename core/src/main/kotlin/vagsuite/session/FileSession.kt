@@ -99,10 +99,15 @@ class FileSession(val name: String, original: ByteArray) {
 
     fun verifyChecksums(): ChecksumResultDetails = Edc15pChecksum.verify(image)
 
-    /** Corrects the checksums in place (recorded as an undo step). */
-    fun fixChecksums(): ChecksumResultDetails {
+    /**
+     * Corrects the checksums in place (recorded as an undo step).
+     *
+     * @param label what the undo step is called. The caller passes it because the label is shown to the user and
+     *   this layer does not know the interface's language.
+     */
+    fun fixChecksums(label: String = "Correct checksums"): ChecksumResultDetails {
         var result: ChecksumResultDetails? = null
-        mutate("Correct checksums") { result = Edc15pChecksum.correct(it) }
+        mutate(label) { result = Edc15pChecksum.correct(it) }
         return result ?: Edc15pChecksum.verify(image)
     }
 

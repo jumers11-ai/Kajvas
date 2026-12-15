@@ -1,18 +1,21 @@
 package com.vagsuite.edc.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,12 +29,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import vagsuite.kline.MeasuringBlock
 
 /**
@@ -55,26 +56,28 @@ fun BlockPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Measuring blocks") },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Bloki pomiarowe", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
                 Text(
-                    "Each tick is one group the reader asks the engine controller for, over and over. Fewer " +
-                        "blocks means a faster refresh for each of them.",
-                    fontSize = 12.sp,
+                    "Każdy zaznaczony blok to jedna grupa, o którą sterownik silnika jest pytany w kółko. " +
+                        "Im mniej bloków, tym szybciej odświeża się każdy z nich.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OutlinedTextField(
                         value = typed,
                         onValueChange = { v -> typed = v.filter { it.isDigit() }.take(3) },
-                        label = { Text("Add group by number") },
+                        label = { Text("Dodaj grupę numerem", style = MaterialTheme.typography.bodyMedium) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = NumberStyle,
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedButton(onClick = {
@@ -84,15 +87,23 @@ fun BlockPickerDialog(
                             if (!selected.contains(g)) selected.add(g)
                         }
                         typed = ""
-                    }) { Text("Add") }
+                    }) { Text("Dodaj", style = MaterialTheme.typography.labelLarge) }
                 }
-                Divider(Modifier.padding(vertical = 6.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outline),
+                )
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
                     for (b in shown) {
                         val on = selected.contains(b.group)
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                                 .clickable { if (on) selected.remove(b.group) else selected.add(b.group) }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -102,40 +113,47 @@ fun BlockPickerDialog(
                                 onCheckedChange = { if (on) selected.remove(b.group) else selected.add(b.group) },
                             )
                             Column(Modifier.weight(1f)) {
-                                Row {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         String.format(java.util.Locale.ROOT, "%03d", b.group),
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
+                                        style = NumberStyle,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     if (b.fast) {
-                                        Text(
-                                            "  fast",
-                                            fontSize = 11.sp,
-                                            color = WarnAmber,
+                                        StatusPill(
+                                            "szybka",
+                                            WarnAmber,
+                                            Modifier.padding(start = 8.dp),
                                         )
                                     }
                                     if (on) {
+                                        // Numer kolejności odczytu: czytnik pyta o grupy po kolei.
                                         Text(
-                                            "  #${selected.indexOf(b.group) + 1}",
-                                            fontSize = 11.sp,
+                                            "  #" + (selected.indexOf(b.group) + 1),
+                                            style = NumberStyle,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
                                     }
                                 }
+                                // Nazwy kanałów zostają po angielsku — pochodzą z pliku etykiet.
                                 Text(
-                                    if (b.channels.isEmpty()) "no channel names in the label file — reads as 0${b.group}.1, .2, …"
+                                    if (b.channels.isEmpty())
+                                        "Brak nazw kanałów w pliku etykiet — grupa i tak jest czytana, jako 0${b.group}.1, .2, …"
                                     else b.channels.joinToString(", "),
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF8AA4B8),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     }
                 }
                 if (selected.isEmpty()) {
-                    Text("Pick at least one block.", fontSize = 12.sp, color = WarnAmber, modifier = Modifier.padding(top = 6.dp))
+                    Text(
+                        "Wybierz co najmniej jeden blok.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = WarnAmber,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
             }
         },
@@ -143,8 +161,8 @@ fun BlockPickerDialog(
             TextButton(
                 enabled = selected.isNotEmpty(),
                 onClick = { onConfirm(selected.toList()) },
-            ) { Text("Use these") }
+            ) { Text("Użyj tych", style = MaterialTheme.typography.labelLarge) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj", style = MaterialTheme.typography.labelLarge) } },
     )
 }

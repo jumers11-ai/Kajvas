@@ -39,9 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.vagsuite.edc.AppState
 import com.vagsuite.edc.Screen
 import kotlinx.coroutines.Dispatchers
@@ -171,18 +169,22 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
 
         val current = log
         if (current == null) {
-            SectionCard("Log viewer") {
+            ScreenHeader("Przeglądarka logów", "Logi bloków pomiarowych z VCDS")
+            SectionCard("Otwórz log") {
                 Text(
-                    "Open VCDS measuring-block logs (.CSV) with Open log…",
-                    fontSize = 13.sp,
+                    "Wczytaj log bloków pomiarowych z VCDS (.CSV) i obejrzyj jego kanały na wykresie.",
+                    style = MaterialTheme.typography.bodyMedium,
                 )
                 error?.let {
-                    Text(it, fontSize = 13.sp, color = FailRed, modifier = Modifier.padding(top = 8.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = FailRed, modifier = Modifier.padding(top = 8.dp))
                 }
-                Button(onClick = onPick, modifier = Modifier.padding(top = 10.dp)) { Text("Open log…") }
+                Button(onClick = onPick, modifier = Modifier.padding(top = 10.dp)) {
+                    Text("Otwórz log…", style = MaterialTheme.typography.labelLarge)
+                }
                 Text(
-                    "A .CSV picked here is handed to this screen by the app; ECU images (.bin) are opened on the File screen.",
-                    fontSize = 12.sp,
+                    "Plik .CSV wybrany tutaj aplikacja przekazuje na ten ekran; wsady sterownika (.bin) " +
+                        "otwiera się na ekranie Plik.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
@@ -190,33 +192,50 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
             return@Column
         }
 
-        SectionCard(current.Name) {
-            KeyValue("Header", current.Header.trim(',', ' '), mono = false)
-            if (current.Ecu.isNotBlank()) KeyValue("ECU", current.Ecu, mono = false)
-            KeyValue("Channels", current.Channels.size.toString())
-            KeyValue("Length", "%.2f s".format(current.EndTime - current.StartTime))
-            if (current.Markers.isNotEmpty()) KeyValue("Markers", current.Markers.size.toString())
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPick) { Text("Open log…") }
-                OutlinedButton(onClick = { for (v in views) v.visible = true }) { Text("Show all") }
-                OutlinedButton(onClick = { for (v in views) v.visible = false }) { Text("Hide all") }
+        ScreenHeader("Przeglądarka logów", current.Name) {
+            StatusPill(if (traceOn) "ślad włączony" else "ślad wyłączony", if (traceOn) Live else Muted)
+        }
+
+        SectionCard("Log") {
+            KeyValue("Nagłówek", current.Header.trim(',', ' '), mono = false)
+            if (current.Ecu.isNotBlank()) KeyValue("Sterownik", current.Ecu, mono = false)
+            KeyValue("Kanały", current.Channels.size.toString())
+            KeyValue("Długość", lvSec(current.EndTime - current.StartTime))
+            if (current.Markers.isNotEmpty()) KeyValue("Znaczniki", current.Markers.size.toString())
+            FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onPick) { Text("Otwórz log…", style = MaterialTheme.typography.labelLarge) }
+                OutlinedButton(onClick = { for (v in views) v.visible = true }) {
+                    Text("Pokaż wszystkie", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(onClick = { for (v in views) v.visible = false }) {
+                    Text("Ukryj wszystkie", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
 
-        SectionCard("Graph") {
+        SectionCard("Wykres", accent = Live) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (w in LvWindows) {
                     FilterChip(
                         selected = window == w,
                         onClick = { window = w },
-                        label = { Text(if (w == 0.0) "Whole log" else "${w.toInt()} s") },
+                        label = {
+                            Text(
+                                if (w == 0.0) "Cały log" else "${w.toInt()} s",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        },
                     )
                 }
             }
             val series = views.filter { it.visible && it.channel.Time.isNotEmpty() }
                 .map { ChartSeries(it.channel.Name, it.channel.Unit, it.color, it.channel.Time, it.channel.Value) }
             if (series.isEmpty()) {
-                Text("No channel is shown. Tick one below.", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                Text(
+                    "Żaden kanał nie jest pokazany. Zaznacz któryś na liście poniżej.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             } else {
                 // Every curve has its own scale, so rpm, boost and temperature can share one plot (the Windows
                 // viewer stacked them in panes instead; panes are not ported).
@@ -224,9 +243,9 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
             }
         }
 
-        SectionCard("Time cursor") {
+        SectionCard("Kursor czasu", accent = Live) {
             if (tEnd <= tStart) {
-                Text("The log has no time range.", fontSize = 13.sp)
+                Text("Log nie ma zakresu czasu.", style = MaterialTheme.typography.bodyMedium)
             } else {
                 val at = if (cursorT.isNaN()) tStart else cursorT
                 Slider(
@@ -235,18 +254,20 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
                     valueRange = tStart.toFloat()..tEnd.toFloat(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (cursorT.isNaN()) "no cursor" else "%.2f s".format(cursorT),
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
+                    if (cursorT.isNaN()) {
+                        Text("Brak kursora", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text(lvSec(cursorT), style = ReadoutStyle, color = Live)
+                    }
                     Spacer(Modifier.width(8.dp))
-                    if (!cursorT.isNaN()) TextButton(onClick = { cursorT = Double.NaN }) { Text("Clear cursor") }
+                    if (!cursorT.isNaN()) TextButton(onClick = { cursorT = Double.NaN }) {
+                        Text("Zdejmij kursor", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
                 if (!cursorT.isNaN()) {
                     val shown = views.filter { it.visible }
                     if (shown.isEmpty()) {
-                        Text("No channel is shown.", fontSize = 12.sp)
+                        Text("Żaden kanał nie jest pokazany.", style = MaterialTheme.typography.bodySmall)
                     } else {
                         for (v in shown) {
                             KeyValue(v.channel.Name, "${lvFmt(v.channel.valueAt(cursorT))} ${v.channel.Unit}")
@@ -254,35 +275,40 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
                     }
                 }
                 Text(
-                    "Dragging the cursor moves the ring on every map that is traced.",
-                    fontSize = 12.sp,
+                    "Przesuwanie kursora przesuwa pierścień na każdej mapie, która ma ślad.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }
 
-        SectionCard("Map trace") {
+        SectionCard("Ślad na mapie", accent = Live) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = traceOn, onCheckedChange = { traceOn = it })
-                Text("  Draw this log on the maps", fontSize = 13.sp)
+                Text(
+                    "Rysuj ten log na mapach",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             }
             Text(
-                "A map is traced only when a channel of this log matches its axes: the match is by axis name and " +
-                    "unit (rpm, mg/stroke, mbar, °C, km/h), so a map whose axes name nothing this log recorded stays " +
-                    "untraced. Maps with one axis value need no channel for it.",
-                fontSize = 12.sp,
+                "Mapa dostaje ślad tylko wtedy, gdy któryś kanał tego logu pasuje do jej osi: dopasowanie idzie " +
+                    "po nazwie osi i jednostce (rpm, mg/stroke, mbar, °C, km/h), więc mapa, której osie nie " +
+                    "nazywają niczego, co ten log zapisał, zostaje bez śladu. Mapy z jedną wartością na osi nie " +
+                    "potrzebują dla niej kanału.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            OutlinedButton(onClick = { state.go(Screen.MapList) }, modifier = Modifier.padding(top = 10.dp)) {
+                Text("Pokaż na mapie", style = MaterialTheme.typography.labelLarge)
+            }
+            Text(
+                "Log zostaje otwarty, kiedy oglądasz mapę; zamyka go dopiero „Zamknij log”.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
-            )
-            OutlinedButton(onClick = { state.go(Screen.MapList) }, modifier = Modifier.padding(top = 8.dp)) {
-                Text("Show on a map")
-            }
-            Text(
-                "The log stays open while you look at a map; it is dropped only by Close log.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
             )
         }
 
@@ -291,7 +317,11 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
         // Min / max / avg are over the shown range, as the Windows viewer's Min / Max / Avg columns.
         val end = tEnd
         val from = tFrom
-        SectionCard(if (window > 0) "Channels (min / max / avg over the last ${window.toInt()} s)" else "Channels (min / max / avg over the whole log)") {
+        SectionCard(
+            if (window > 0) "Kanały — min / maks / śr. z ostatnich ${window.toInt()} s"
+            else "Kanały — min / maks / śr. z całego logu",
+            accent = Live,
+        ) {
             for (v in views) {
                 val c = v.channel
                 val stats = c.rangeStats(from, end)
@@ -303,16 +333,16 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
                     Column(Modifier.padding(start = 4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Spacer(Modifier.size(10.dp).background(v.color))
+                            // Nazwa kanału i jego grupa zostają po angielsku — tak samo nazywa je VCDS.
                             Text(
-                                "  ${c.Name}${if (c.Group.isNotBlank()) "  (group ${c.Group})" else ""}",
-                                fontSize = 13.sp,
+                                "  ${c.Name}${if (c.Group.isNotBlank()) "  (grupa ${c.Group})" else ""}",
+                                style = MaterialTheme.typography.bodyMedium,
                             )
                         }
                         Text(
-                            "last ${lvFmt(c.Value.lastOrNull())} ${c.Unit}   min ${lvFmt(stats?.min)}   max ${lvFmt(stats?.max)}   avg ${lvFmt(stats?.avg)}" +
-                                if (c.Spec.isNotBlank()) "   spec ${c.Spec}" else "",
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
+                            "ost. ${lvFmt(c.Value.lastOrNull())} ${c.Unit}   min ${lvFmt(stats?.min)}   maks ${lvFmt(stats?.max)}   śr. ${lvFmt(stats?.avg)}" +
+                                if (c.Spec.isNotBlank()) "   norma ${c.Spec}" else "",
+                            style = NumberStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -321,13 +351,15 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
         }
 
         if (current.Markers.isNotEmpty()) {
-            SectionCard("Markers") {
-                for (m in current.Markers) KeyValue("%.2f s".format(m.Time), m.Text, mono = false)
+            SectionCard("Znaczniki") {
+                for (m in current.Markers) KeyValue(lvSec(m.Time), m.Text, mono = false)
             }
         }
 
         error?.let {
-            SectionCard("Log viewer") { Text(it, fontSize = 13.sp, color = FailRed) }
+            SectionCard("Błąd odczytu", accent = FailRed) {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = FailRed)
+            }
         }
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
@@ -337,7 +369,7 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
                 views.clear()
                 cursorT = Double.NaN
                 LogViewerInbox.clear()
-            }) { Text("Close log") }
+            }) { Text("Zamknij log", style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
@@ -375,23 +407,23 @@ private fun lvAxes(symbols: List<SymbolHelper>): List<LvAxis> {
 private fun LvAxisPicker(state: AppState, log: LogFile, rev: Int, onChanged: () -> Unit) {
     val session = state.session
     val axes = remember(session, state.revision) { lvAxes(session?.parse?.symbols ?: emptyList()) }
-    SectionCard("Channel for a map axis") {
+    SectionCard("Kanał dla osi mapy", accent = Live) {
         if (session == null) {
             Text(
-                "Open an ECU image on the File screen to choose channels for its map axes.",
-                fontSize = 13.sp,
+                "Otwórz wsad sterownika na ekranie Plik, żeby wybrać kanały dla osi jego map.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             return@SectionCard
         }
         if (axes.isEmpty()) {
-            Text("This image has no named map axes.", fontSize = 13.sp)
+            Text("Ten wsad nie ma nazwanych osi map.", style = MaterialTheme.typography.bodyMedium)
             return@SectionCard
         }
         Text(
-            "Automatic is the name-and-unit match; pick a channel to override it for every map with that axis, " +
-                "or (none) to leave the axis unmatched.",
-            fontSize = 12.sp,
+            "„Automatycznie” to dopasowanie po nazwie osi i jednostce; wybierz kanał, żeby wymusić go na każdej " +
+                "mapie z tą osią, albo „(brak)”, żeby zostawić oś bez dopasowania.",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         for (a in axes) key(a.name) { LvAxisRow(log, a, rev, onChanged) }
@@ -404,28 +436,30 @@ private fun LvAxisRow(log: LogFile, axis: LvAxis, rev: Int, onChanged: () -> Uni
     val chosen = remember(rev, axis.name) { LogTrace.axisChannel[axis.name] }
     val auto = remember(rev, axis.name, log) { LogTrace.autoChannel(log.asTraceLog(), axis.name, axis.units)?.name }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        // Nazwa osi pochodzi z pliku wsadu (X_axis_descr / Y_axis_descr) — zostaje bez zmian.
         Text(
             axis.name + if (axis.units.isNotBlank()) "  [${axis.units}]" else "",
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
         )
         Box {
             OutlinedButton(onClick = { open = true }) {
                 Text(
                     when (chosen) {
-                        null -> "Automatic: " + (auto ?: "no matching channel")
-                        LogTrace.NoChannel -> LogTrace.NoChannel
+                        null -> "Automatycznie: " + (auto ?: "brak pasującego kanału")
+                        // LogTrace.NoChannel to stała rdzenia ("(none)") — klucz w mapie, nie tekst dla użytkownika.
+                        LogTrace.NoChannel -> "(brak)"
                         else -> chosen
                     },
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 DropdownMenuItem(
-                    text = { Text("Automatic (" + (auto ?: "no matching channel") + ")") },
+                    text = { Text("Automatycznie (" + (auto ?: "brak pasującego kanału") + ")") },
                     onClick = { LogTrace.axisChannel.remove(axis.name); open = false; onChanged() },
                 )
                 DropdownMenuItem(
-                    text = { Text(LogTrace.NoChannel) },
+                    text = { Text("(brak)") },
                     onClick = { LogTrace.axisChannel[axis.name] = LogTrace.NoChannel; open = false; onChanged() },
                 )
                 for (n in log.channelNames()) {
@@ -442,5 +476,11 @@ private fun LvAxisRow(log: LogFile, axis: LvAxis, rev: Int, onChanged: () -> Uni
 /** The time windows offered instead of the Windows viewer's free zoom. */
 private val LvWindows = listOf(0.0, 10.0, 30.0, 60.0, 120.0)
 
+/* Liczby w interfejsie mają przecinek dziesiętny; kropka zostaje w danych technicznych (hex, CSV). */
+private val LvLocale = java.util.Locale("pl")
+
 private fun lvFmt(x: Double?): String =
-    if (x == null || x.isNaN()) "-" else String.format(java.util.Locale.ROOT, "%.2f", x)
+    if (x == null || x.isNaN()) "-" else String.format(LvLocale, "%.2f", x)
+
+/** Czas w sekundach, tak jak go pokazuje kursor i lista znaczników. */
+private fun lvSec(x: Double): String = String.format(LvLocale, "%.2f s", x)

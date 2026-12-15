@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -83,8 +85,8 @@ private fun App(state: AppState = viewModel()) {
         } else if (uri != null) {
             // The picker created the file but the bytes are gone: say so, or the user keeps an empty .bin and
             // believes it is their backup.
-            state.toast = "Save failed - the app restarted while the file picker was open. Tap Save as... again; " +
-                "the file that was just created is empty."
+            state.toast = "Zapis się nie udał — aplikacja uruchomiła się ponownie, gdy okno wyboru pliku było " +
+                "otwarte. Utworzony przed chwilą plik jest pusty; naciśnij „Zapisz jako…” jeszcze raz."
         }
     }
 
@@ -94,13 +96,14 @@ private fun App(state: AppState = viewModel()) {
         if (uri != null && payload != null) {
             state.writeTo(uri, payload.first, payload.second)
         } else if (uri != null) {
-            state.toast = "Save failed - the app restarted while the file picker was open. The file that was " +
-                "just created is empty; the recording is still in memory, tap Save CSV again."
+            state.toast = "Zapis się nie udał — aplikacja uruchomiła się ponownie, gdy okno wyboru pliku było " +
+                "otwarte. Utworzony przed chwilą plik jest pusty; nagranie nadal jest w pamięci, naciśnij " +
+                "„Zapisz CSV” jeszcze raz."
         }
     }
 
     fun saveCsv(bytes: ByteArray, suggestedName: String) {
-        state.pendingSave = bytes to "the log"
+        state.pendingSave = bytes to "log"
         csvLauncher.launch(suggestedName)
     }
 
@@ -112,13 +115,13 @@ private fun App(state: AppState = viewModel()) {
     // A VCDS log is text, not an ECU image, so it gets its own picker and goes to the log viewer's inbox.
     val logLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
-            state.runJob("Reading the log…") {
+            state.runJob("Wczytywanie logu…") {
                 val name = displayNameOf(context, uri)
                 val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                 }
                 if (text == null) {
-                    state.toast = "Could not read the log."
+                    state.toast = "Nie udało się odczytać logu."
                 } else {
                     LogViewerInbox.deliver(text, name)
                     state.goRoot(Screen.LogViewer)
@@ -141,7 +144,7 @@ private fun App(state: AppState = viewModel()) {
 
     BackHandler(enabled = true) {
         if (state.busy != null) {
-            state.toast = "A job is running — stop it first."
+            state.toast = "Zadanie w toku — najpierw je zatrzymaj."
         } else if (!state.back()) {
             // nothing to go back to: leave the app
             (context as? ComponentActivity)?.finish()
@@ -157,18 +160,18 @@ private fun App(state: AppState = viewModel()) {
                 is Screen.Files -> FileScreen(
                     state = state,
                     onOpen = { openLauncher.launch(arrayOf("*/*")) },
-                    onSaveAs = { bytes, name -> saveAs(bytes, name, "the image") },
+                    onSaveAs = { bytes, name -> saveAs(bytes, name, "wsad") },
                 )
                 is Screen.MapList -> MapListScreen(state)
                 is Screen.MapEditor -> MapEditorScreen(state, s.symbolName, s.address)
                 is Screen.Live -> LiveScreen(state, onSaveCsv = { bytes, name -> saveCsv(bytes, name) })
-                is Screen.Ecu -> EcuScreen(state, onSaveDump = { bytes, name -> saveAs(bytes, name, "the ECU dump") })
+                is Screen.Ecu -> EcuScreen(state, onSaveDump = { bytes, name -> saveAs(bytes, name, "odczyt ze sterownika") })
                 is Screen.LogViewer -> LogViewerScreen(state, onPick = { logLauncher.launch(arrayOf("*/*")) })
-                is Screen.Tools -> ToolsScreen(state, onSaveAs = { bytes, name -> saveAs(bytes, name, "the file") })
+                is Screen.Tools -> ToolsScreen(state)
                 is Screen.Hex -> {
                     val session = state.session
                     if (session == null) {
-                        Text("No file open.", Modifier.padding(16.dp))
+                        Text("Nie otwarto żadnego wsadu.", Modifier.padding(16.dp))
                     } else {
                         HexScreen(
                             image = session.image,
@@ -176,7 +179,7 @@ private fun App(state: AppState = viewModel()) {
                             initialAddress = s.address,
                             onBack = { state.back() },
                             onPoke = { address, value ->
-                                state.mutate("Edit byte at 0x%05X".format(address)) { it[address] = value.toByte() }
+                                state.mutate("Zmiana bajtu pod 0x%05X".format(address)) { it[address] = value.toByte() }
                             },
                         )
                     }
@@ -202,46 +205,51 @@ private fun App(state: AppState = viewModel()) {
 @Composable
 private fun BottomBar(state: AppState) {
     val hasFile = state.session != null
-    // While a read/write or a parse is running, switching screens would cancel the pump that carries the
-    // worker's questions to the dialogs (see EcuScreen), so the tabs are locked until it finishes.
+    // W trakcie odczytu, zapisu albo parsowania zmiana ekranu zerwałaby pompę, która przenosi pytania wątku
+    // roboczego do okien dialogowych (patrz EcuScreen), więc zakładki są wtedy zablokowane.
     val idle = state.busy == null
-    NavigationBar {
-        NavigationBarItem(
-            selected = state.screen is Screen.Files,
-            enabled = idle,
-            onClick = { state.goRoot(Screen.Files) },
-            icon = { Text("📁", fontSize = 18.sp) },
-            label = { Text("File") },
-        )
-        NavigationBarItem(
-            selected = state.screen is Screen.MapList || state.screen is Screen.MapEditor,
-            enabled = hasFile && idle,
-            onClick = { state.goRoot(Screen.MapList) },
-            icon = { Text("▦", fontSize = 18.sp) },
-            label = { Text("Maps") },
-        )
-        NavigationBarItem(
-            selected = state.screen is Screen.Live,
-            enabled = idle,
-            onClick = { state.goRoot(Screen.Live) },
-            icon = { Text("📈", fontSize = 18.sp) },
-            label = { Text("Live") },
-        )
-        NavigationBarItem(
-            selected = state.screen is Screen.Ecu,
-            enabled = idle,
-            onClick = { state.goRoot(Screen.Ecu) },
-            icon = { Text("⇄", fontSize = 18.sp) },
-            label = { Text("ECU") },
-        )
-        NavigationBarItem(
-            selected = state.screen is Screen.Tools || state.screen is Screen.Hex || state.screen is Screen.LogViewer,
-            enabled = idle,
-            onClick = { state.goRoot(Screen.Tools) },
-            icon = { Text("🛠", fontSize = 18.sp) },
-            label = { Text("Tools") },
-        )
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+    ) {
+        // Ikony rysowane znakiem, nie emoji: mają być jednobarwne i brać kolor z motywu, a nie wnosić własnej
+        // kolorystyki na grafitowy panel.
+        NavTab(state, Screen.Files, "▤", "Wsad", enabled = idle,
+            selected = state.screen is Screen.Files)
+        NavTab(state, Screen.MapList, "▦", "Mapy", enabled = hasFile && idle,
+            selected = state.screen is Screen.MapList || state.screen is Screen.MapEditor)
+        NavTab(state, Screen.Live, "∿", "Na żywo", enabled = idle,
+            selected = state.screen is Screen.Live)
+        NavTab(state, Screen.Ecu, "⇅", "Sterownik", enabled = idle,
+            selected = state.screen is Screen.Ecu)
+        NavTab(state, Screen.Tools, "⚙", "Narzędzia", enabled = idle,
+            selected = state.screen is Screen.Tools || state.screen is Screen.Hex || state.screen is Screen.LogViewer)
     }
+}
+
+@Composable
+private fun RowScope.NavTab(
+    state: AppState,
+    target: Screen,
+    glyph: String,
+    label: String,
+    enabled: Boolean,
+    selected: Boolean,
+) {
+    NavigationBarItem(
+        selected = selected,
+        enabled = enabled,
+        onClick = { state.goRoot(target) },
+        icon = { Text(glyph, fontSize = 17.sp) },
+        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        colors = NavigationBarItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.primary,
+            selectedTextColor = MaterialTheme.colorScheme.primary,
+            indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    )
 }
 
 /**

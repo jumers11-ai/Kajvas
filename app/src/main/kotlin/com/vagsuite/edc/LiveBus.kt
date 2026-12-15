@@ -58,7 +58,7 @@ object LiveBus {
 
     @Volatile private var rawRunning: Boolean = false
 
-    @Volatile private var rawStatus: String = "Not connected"
+    @Volatile private var rawStatus: String = "Nie połączono"
 
     @Volatile private var rawRate: Double = 0.0
 
@@ -80,7 +80,7 @@ object LiveBus {
         private set
 
     /** What the live screen shows next to the state lamp ("Reading", "Link lost", an error). */
-    var status: String by mutableStateOf("Not connected")
+    var status: String by mutableStateOf("Nie połączono")
         private set
 
     /** Reads per second, as the Windows bar showed them. */

@@ -22,10 +22,10 @@ class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val text = intent?.getStringExtra(EXTRA_TEXT) ?: "K-line session running"
+        val text = intent?.getStringExtra(EXTRA_TEXT) ?: "Trwa sesja K-line"
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "K-line session", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sesja K-line", NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
@@ -33,7 +33,7 @@ class KeepAliveService : Service() {
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         val notification = builder
-            .setContentTitle("VAGEDCSuite+")
+            .setContentTitle("VAG Anything Tool")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)
@@ -119,7 +119,7 @@ class KeepAliveService : Service() {
                 if (isRunning) return null
                 try { Thread.sleep(50) } catch (_: InterruptedException) { return "interrupted" }
             }
-            return startError ?: "the foreground service did not start within ${timeoutMs} ms"
+            return startError ?: "usługa pierwszoplanowa nie wystartowała w ciągu ${timeoutMs} ms"
         }
 
         fun stop(context: Context) {

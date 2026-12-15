@@ -2,7 +2,6 @@ package com.vagsuite.edc.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -23,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Divider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,7 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,36 +58,49 @@ import vagsuite.map.ToolbarOp
 import vagsuite.map.TracePoint
 import vagsuite.map.ViewType
 
-/**
- * The map editor: the table with the original's heat colouring, axis headers, a cell selection and the edit
- * operations of the Windows toolbar. While a live session is running, the cell the engine is in right now is
- * ringed and the recent path is shaded (the "map trace" of the Windows app).
+/*
+ * Edytor mapy: tabela z mapą ciepła jak w oryginale, nagłówki osi, zaznaczenie komórek i operacje z paska
+ * narzędzi wersji na Windows. Przy uruchomionym odczycie na żywo komórka, w której silnik jest w tej chwili,
+ * ma biały pierścień, a ostatnia droga jest obrysowana (to „ślad na mapie" z wersji na Windows).
+ *
+ * Nazwy map, osi i kanałów pochodzą z parsera i z logu — zostają po angielsku, bo po nich użytkownik porównuje
+ * wsad z wersją na Windows. Po polsku są tylko etykiety i opisy wokół nich.
  */
+
+/** Zaznaczenie: niebieski, żeby nie mylił się z cyjanem śladu z logu ani z białym pierścieniem na żywo. */
+private val SelectionBlue = Color(0xFF4F9CF7)
+
+/** Liczba w komórce i w nagłówku osi: mniejsza niż NumberStyle, bo komórka ma 54 x 30 dp. */
+private val CellNumberStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 10.sp)
+private val AxisNumberStyle = TextStyle(fontFamily = Mono, fontWeight = FontWeight.Normal, fontSize = 10.sp)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
     val session = state.session
     if (session == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No file open.") }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("Nie otwarto pliku.") }
         return
     }
 
-    // The symbol is looked up by address first: two maps can share a name across code blocks.
+    // Symbol szukany najpierw po adresie: dwie mapy mogą mieć tę samą nazwę w różnych blokach kodu.
     val symbol = remember(symbolName, address, state.revision) {
         session.parse.symbols.firstOrNull { it.Flash_start_address == address && it.Varname == symbolName }
             ?: session.parse.symbols.firstOrNull { it.Flash_start_address == address }
             ?: MapTable.findByName(session.parse.symbols, symbolName)
     }
     if (symbol == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("This map is no longer in the file.") }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState("Tej mapy nie ma już w pliku.")
+        }
         return
     }
 
     var viewType by remember { mutableStateOf(ViewType.Easy) }
-    // One edit session per opened map. `state.revision` IS a key: MapTable copies the cells out of the image when
-    // it is built, so without it an undo, a patch or a checksum correction made elsewhere would stay invisible and
-    // "Save into image" would write the stale cells back over it. Our own saves commit the table first, so
-    // rebuilding after one yields the same values.
+    // Jedna sesja edycji na otwartą mapę. `state.revision` JEST kluczem: MapTable kopiuje komórki z wsadu przy
+    // budowie, więc bez tego cofnięcie, łatka albo poprawa sum kontrolnych zrobione gdzie indziej byłyby
+    // niewidoczne, a „Zapisz do wsadu" nadpisałoby je starymi komórkami. Nasze własne zapisy najpierw zatwierdzają
+    // tabelę, więc przebudowa po zapisie daje te same wartości.
     val edit = remember(symbol.Varname, symbol.Flash_start_address, state.revision) {
         MapEditSession(MapTable(session.image, symbol, session.parse.symbols), viewType)
     }
@@ -98,11 +109,11 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
 
     var anchor by remember { mutableStateOf<CellRef?>(null) }
     var focus by remember { mutableStateOf<CellRef?>(null) }
-    var opsVersion by remember { mutableStateOf(0) }     // bumped after each edit so the grid redraws
+    var opsVersion by remember { mutableStateOf(0) }     // zwiększane po każdej edycji, żeby siatka się przerysowała
     var dialog by remember { mutableStateOf<EditDialog?>(null) }
     var traceOn by remember { mutableStateOf(true) }
     var logTraceOn by remember { mutableStateOf(true) }
-    // Bumped by LogTrace whenever the log viewer publishes a log, a cursor or a window, so the path redraws.
+    // Zwiększane przez LogTrace, gdy podgląd logu opublikuje log, kursor albo okno — wtedy droga się przerysuje.
     var logTraceVersion by remember { mutableStateOf(0) }
     DisposableEffect(Unit) {
         val l: () -> Unit = { logTraceVersion++ }
@@ -120,19 +131,20 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
         }
     }
 
-    // ---- live trace: the current cell comes from the running live session, if any
+    // ---- ślad na żywo: bieżąca komórka pochodzi z uruchomionego odczytu na żywo, jeśli taki trwa
     val trace = remember(symbol.Varname, symbol.Flash_start_address, state.revision) { MapTrace(table) }
-    // Reading `generation` is what subscribes this screen to the live run: it is bumped for every group read,
-    // and without it the ringed cell and the trail would freeze until something else recomposed the editor.
+    // Odczyt `generation` to właśnie zapisanie tego ekranu na odczyt na żywo: rośnie przy każdym odczycie grupy,
+    // a bez niego komórka z pierścieniem i ogon śladu stałyby w miejscu do czasu, aż coś innego przerysuje edytor.
     val liveGeneration = LiveBus.generation
-    // The recorded logs the log viewer published, placed on THIS map. Rebuilt only when the log, the cursor or
-    // the image changes: it is the same work the Windows map viewer did on every repaint, over a log already in
-    // memory.
+    // Nagrane logi opublikowane przez podgląd logu, naniesione na TĘ mapę. Przeliczane tylko przy zmianie logu,
+    // kursora albo wsadu: to ta sama praca, którą podgląd map w wersji na Windows robił przy każdym odrysowaniu,
+    // na logu już wczytanym do pamięci.
     val logFrames = remember(logTraceVersion, trace, logTraceOn, state.revision) {
         if (!logTraceOn || !LogTrace.enabled) emptyList()
         else runCatching { trace.traceAll() }.getOrDefault(emptyList())
     }
-    // Which cells the log ever reached, as row*1024+col keys, so the grid can shade them without a list scan.
+    // Które komórki log w ogóle odwiedził, jako klucze wiersz*1024+kolumna, żeby siatka mogła je podbarwić bez
+    // przeszukiwania listy.
     val logPathCells = remember(logFrames) {
         val set = HashSet<Long>()
         for (f in logFrames) for (p in f.path) set.add(p.nearestRow.toLong() * 1024L + p.nearestCol)
@@ -140,9 +152,9 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
     }
     val logCursor = remember(logFrames) { logFrames.firstNotNullOfOrNull { it.cursor } }
 
-    // tracePointFor appends to the trail, so it must not run during composition: otherwise every unrelated
-    // recomposition (a view-type chip, a cell tap, a toolbar press) would add another trail point and the shaded
-    // path would be made of taps rather than of samples.
+    // tracePointFor dopisuje do ogona śladu, więc nie może działać w trakcie komponowania: inaczej każde
+    // niezwiązane przekomponowanie (zmiana widoku, dotknięcie komórki, przycisk operacji) dokładałoby kolejny
+    // punkt i obrysowana droga powstawałaby z dotknięć, a nie z próbek.
     var livePoint by remember { mutableStateOf<TracePoint?>(null) }
     LaunchedEffect(liveGeneration, traceOn, trace) {
         livePoint = if (traceOn && trace.isAvailable) LiveBus.tracePointFor(trace) else null
@@ -151,63 +163,79 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
     fun applyResult(r: vagsuite.map.OpResult) {
         opsVersion++
         if (!r.ok && r.message.isNotBlank()) state.toast = r.message
-        else if (r.changed > 0) state.toast = "${r.changed} cell${if (r.changed == 1) "" else "s"} changed"
+        else if (r.changed > 0) state.toast = "Zmieniono " + plKomorek(r.changed)
     }
 
     fun saveToImage() {
-        val ok = state.mutate("Edit ${symbol.Varname}") { img -> table.writeTo(img) }
+        val ok = state.mutate("Edycja ${symbol.Varname}") { img -> table.writeTo(img) }
         if (ok) {
             table.commit()
             opsVersion++
-            state.toast = "Written into the image — correct the checksums before flashing."
+            state.toast = "Zapisano do wsadu — popraw sumy kontrolne przed zapisem do sterownika."
         } else {
-            state.toast = "Nothing to save."
+            state.toast = "Nie ma czego zapisać."
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
 
-        // ---------------- header
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Text(symbol.Varname, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        // ---------------- nagłówek: nazwa mapy i jej dane
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(3.dp).height(22.dp).background(MaterialTheme.colorScheme.primary))
+                Text(
+                    symbol.Varname,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = 10.dp).weight(1f),
+                )
+                if (table.isModified) StatusPill("Zmieniona", WarnAmber)
+            }
             Text(
                 "0x%X   %d x %d   %s".format(
                     symbol.Flash_start_address, table.rows, table.columns,
-                    if (symbol.CodeBlock != 0) "block ${symbol.CodeBlock}" else "",
+                    if (symbol.CodeBlock != 0) "blok ${symbol.CodeBlock}" else "",
                 ) + (if (table.zAxisName.isNotBlank()) "   ${table.zAxisName}" else ""),
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                color = Color(0xFF8AA4B8),
+                style = TechStyle,
+                modifier = Modifier.padding(start = 13.dp, top = 2.dp),
             )
             if (logFrames.isNotEmpty()) {
                 val f = logFrames.first()
                 val xc = f.xChannel
                 val yc = f.yChannel
                 Text(
+                    // Nazwy kanałów i osi pochodzą z logu i z parsera — nie tłumaczymy ich.
                     if (xc == null || yc == null)
-                        "log: no channel matches this map's axes (" +
+                        "log: żaden kanał nie pasuje do osi tej mapy (" +
                             table.xAxisName.ifBlank { "x" } + " / " + table.yAxisName.ifBlank { "y" } + ")"
-                    else "log: ${xc.name} / ${yc.name}   ${logPathCells.size} of ${table.rows * table.columns} cells used" +
+                    else "log: ${xc.name} / ${yc.name}   wykorzystane komórki: ${logPathCells.size} z ${table.rows * table.columns}" +
                         (f.label?.let { "   $it" } ?: ""),
-                    fontSize = 11.sp,
-                    color = if (xc == null || yc == null) WarnAmber else Color(0xFF9AD0F5),
+                    style = TechStyle,
+                    color = if (xc == null || yc == null) WarnAmber else Live,
+                    modifier = Modifier.padding(start = 13.dp, top = 2.dp),
                 )
             }
             val lp = livePoint
             if (lp != null) {
                 Text(
-                    "live: %s %.0f / %s %.0f → cell r%d c%d (%.2f)".format(
+                    "na żywo: %s %.0f / %s %.0f → komórka w%d k%d (%.2f)".format(
                         table.xAxisName.ifBlank { "x" }, lp.xValue,
                         table.yAxisName.ifBlank { "y" }, lp.yValue,
                         lp.nearestRow, lp.nearestCol, lp.tableValue,
                     ),
-                    fontSize = 11.sp,
-                    color = WarnAmber,
+                    style = TechStyle,
+                    color = Live,
+                    modifier = Modifier.padding(start = 13.dp, top = 2.dp),
                 )
             }
         }
+        EditorHairline()
 
-        // ---------------- the grid
+        // ---------------- siatka
         Box(Modifier.weight(1f).fillMaxWidth()) {
             MapGrid(
                 table = table,
@@ -225,74 +253,81 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             )
         }
 
-        Divider()
+        EditorHairline()
 
-        // ---------------- the toolbar
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        // ---------------- pasek operacji
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
             Text(
-                if (selection.isEmpty) "Tap a cell; long-press and drag to select a block (a plain drag scrolls)."
-                else "${selection.size} cell${if (selection.size == 1) "" else "s"} selected" +
-                    "  (r${selection.minRow}-${selection.maxRow}, c${selection.minCol}-${selection.maxCol})",
-                fontSize = 11.sp,
+                if (selection.isEmpty)
+                    "Dotknij komórki; przytrzymaj i przeciągnij, żeby zaznaczyć blok (zwykłe przeciągnięcie przewija)."
+                else "Zaznaczono " + plKomorek(selection.size) +
+                    "  (w${selection.minRow}–${selection.maxRow}, k${selection.minCol}–${selection.maxCol})",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Etykiety operacji są celowo krótkie, żeby cały pasek mieścił się w jednym–dwóch wierszach na 360 dp.
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val on = !selection.isEmpty
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Add }) { Text("+ / −") }
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Percent }) { Text("× %") }
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Set }) { Text("Set") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, 1.0)) }) { Text("+1") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, -1.0)) }) { Text("−1") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothLinear(selection)) }) { Text("Smooth") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothProportional(selection)) }) { Text("Smooth %") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setZero(it, selection) }) }) { Text("0") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setMaximum(it, selection) }) }) { Text("max") }
+                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Add }) { OpLabel("+ / −") }
+                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Percent }) { OpLabel("× %") }
+                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Set }) { OpLabel("Ustaw") }
+                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, 1.0)) }) { OpLabel("+1") }
+                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, -1.0)) }) { OpLabel("−1") }
+                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothLinear(selection)) }) { OpLabel("Wygładź") }
+                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothProportional(selection)) }) { OpLabel("Wygładź %") }
+                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setZero(it, selection) }) }) { OpLabel("0") }
+                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setMaximum(it, selection) }) }) { OpLabel("max") }
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (vt in listOf(ViewType.Easy, ViewType.Decimal, ViewType.Hexadecimal)) {
                     FilterChip(
                         selected = viewType == vt,
                         onClick = { viewType = vt },
-                        label = { Text(vt.name.lowercase(), fontSize = 11.sp) },
+                        label = { ChipLabel(viewTypeLabel(vt)) },
                     )
                 }
                 if (trace.isAvailable) {
-                    FilterChip(selected = traceOn, onClick = { traceOn = !traceOn }, label = { Text("live trace", fontSize = 11.sp) })
+                    FilterChip(selected = traceOn, onClick = { traceOn = !traceOn }, label = { ChipLabel("ślad na żywo") })
                     if (LogTrace.logs.isNotEmpty()) {
                         FilterChip(
                             selected = logTraceOn,
                             onClick = { logTraceOn = !logTraceOn },
-                            label = { Text("log trace", fontSize = 11.sp) },
+                            label = { ChipLabel("ślad z logu") },
                         )
                     }
                 }
-                AssistChip(onClick = { if (edit.undo()) opsVersion++ }, label = { Text("undo", fontSize = 11.sp) })
-                AssistChip(onClick = { if (edit.redo()) opsVersion++ }, label = { Text("redo", fontSize = 11.sp) })
-                AssistChip(onClick = { edit.revertAll(); opsVersion++ }, label = { Text("revert", fontSize = 11.sp) })
+                AssistChip(onClick = { if (edit.undo()) opsVersion++ }, label = { ChipLabel("cofnij") })
+                AssistChip(onClick = { if (edit.redo()) opsVersion++ }, label = { ChipLabel("ponów") })
+                AssistChip(onClick = { edit.revertAll(); opsVersion++ }, label = { ChipLabel("przywróć") })
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = table.isModified, onClick = { saveToImage() }) { Text("Save into image") }
-                OutlinedButton(onClick = { state.back() }) { Text("Back") }
+                Button(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
+                OutlinedButton(onClick = { state.back() }) { OpLabel("Wstecz") }
                 OutlinedButton(onClick = {
                     state.go(com.vagsuite.edc.Screen.Hex(table.address))
-                }) { Text("Hex here") }
+                }) { OpLabel("Hex tutaj") }
             }
         }
     }
 
-    // ---------------- value dialogs
+    // ---------------- okna wartości
     when (dialog) {
         EditDialog.Add -> ValueDialog(
-            title = "Add to the selection",
-            hint = "Added to the displayed value (use a minus sign to subtract).",
+            title = "Dodaj do zaznaczenia",
+            hint = "Wartość dodawana do wyświetlanej wartości komórki (minus odejmuje).",
             onDismiss = { dialog = null },
         ) { v ->
             dialog = null
             applyResult(edit.execute(selection, ToolbarOp.Addition, v))
         }
         EditDialog.Percent -> ValueDialog(
-            title = "Multiply the selection",
-            hint = "Per cent of the current value: 105 adds 5 %.",
+            title = "Przemnóż zaznaczenie",
+            hint = "Procent bieżącej wartości: 105 dodaje 5 %.",
             initial = "105",
             onDismiss = { dialog = null },
         ) { v ->
@@ -300,14 +335,50 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             applyResult(edit.execute(selection, ToolbarOp.Multiply, v))
         }
         EditDialog.Set -> ValueDialog(
-            title = "Set the selection",
-            hint = "Every selected cell takes this displayed value.",
+            title = "Ustaw zaznaczenie",
+            hint = "Każda zaznaczona komórka przyjmie tę wyświetlaną wartość.",
             onDismiss = { dialog = null },
         ) { v ->
             dialog = null
             applyResult(edit.execute(selection, ToolbarOp.Fill, v))
         }
         null -> {}
+    }
+}
+
+/** Etykieta przycisku operacji — jeden styl dla całego paska, żeby wiersze miały równą wysokość. */
+@Composable
+private fun OpLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge)
+}
+
+@Composable
+private fun ChipLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium)
+}
+
+/** Włosowa linia nad i pod siatką — tylko tam, gdzie naprawdę rozdziela treść. */
+@Composable
+private fun EditorHairline() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
+}
+
+/** Nazwa widoku wartości: „łatwy" to skalowana wartość fizyczna, dec/hex to surowy bajt. */
+private fun viewTypeLabel(vt: ViewType): String = when (vt) {
+    ViewType.Easy -> "łatwy"
+    ViewType.Decimal -> "dec"
+    ViewType.Hexadecimal -> "hex"
+    else -> vt.name.lowercase()
+}
+
+/** Polska odmiana rzeczownika „komórka" po liczbie. */
+private fun plKomorek(n: Int): String {
+    val last = n % 10
+    val lastTwo = n % 100
+    return when {
+        n == 1 -> "1 komórkę"
+        last in 2..4 && lastTwo !in 12..14 -> "$n komórki"
+        else -> "$n komórek"
     }
 }
 
@@ -324,31 +395,36 @@ private fun ValueDialog(
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
         text = {
             Column {
-                Text(hint, fontSize = 12.sp)
+                Text(hint, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = true,
+                    textStyle = NumberStyle,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = {
+                // Przecinek dziesiętny jest po polsku naturalny, więc przyjmujemy oba separatory.
                 val v = text.replace(',', '.').trim().toDoubleOrNull()
                 if (v != null) onValue(v) else onDismiss()
-            }) { Text("Apply") }
+            }) { Text("Zastosuj", style = MaterialTheme.typography.labelLarge) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Anuluj", style = MaterialTheme.typography.labelLarge) }
+        },
     )
 }
 
 /**
- * The table itself. Cells are fixed-size so the row/column headers can stay in step with the scrolled body,
- * and so a big map (e.g. 16 x 25) scrolls smoothly instead of being re-measured.
+ * Sama tabela. Komórki mają stały rozmiar, żeby nagłówki wierszy i kolumn trzymały się przewijanej treści
+ * i żeby duża mapa (np. 16 x 25) przewijała się płynnie, zamiast być mierzona od nowa.
  */
 @Composable
 private fun MapGrid(
@@ -376,25 +452,38 @@ private fun MapGrid(
     val selected = remember(selection, version) { selection.cells.map { it.row to it.col }.toHashSet() }
     val trail = remember(trailCells) { trailCells.toHashSet() }
 
+    val headerBg = MaterialTheme.colorScheme.surfaceVariant
+    val headerFg = MaterialTheme.colorScheme.onSurfaceVariant
+    val liveHeaderBg = Amber.copy(alpha = 0.22f)
+    val emptyCellBg = MaterialTheme.colorScheme.surface
+    val gridLine = MaterialTheme.colorScheme.outline
+
     Column(Modifier.fillMaxSize()) {
-        // column headers (the viewer's X axis)
+        // nagłówki kolumn (oś X podglądu) — nazwa osi z parsera, liczby monospace
         Row(Modifier.fillMaxWidth()) {
-            Box(Modifier.width(headerW).height(cellH), contentAlignment = Alignment.Center) {
-                Text(axisShort(table.xAxisName, table.xAxisUnits), fontSize = 9.sp, textAlign = TextAlign.Center)
+            Box(
+                Modifier.width(headerW).height(cellH).background(headerBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    axisShort(table.xAxisName, table.xAxisUnits),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = headerFg,
+                    textAlign = TextAlign.Center,
+                )
             }
             Row(Modifier.horizontalScroll(hScroll)) {
                 for (c in 0 until table.columns) {
                     Box(
                         Modifier
                             .size(cellW, cellH)
-                            .background(if (c == traceCol) Color(0x33FFB300) else Color(0x11FFFFFF)),
+                            .background(if (c == traceCol) liveHeaderBg else headerBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             table.xAxisLabel(c, viewType) ?: "",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFFBFD3E3),
+                            style = AxisNumberStyle,
+                            color = headerFg,
                         )
                     }
                 }
@@ -402,26 +491,25 @@ private fun MapGrid(
         }
 
         Row(Modifier.weight(1f)) {
-            // row headers (the viewer's Y axis)
+            // nagłówki wierszy (oś Y podglądu)
             Column(Modifier.width(headerW).verticalScroll(vScroll)) {
                 for (r in 0 until table.rows) {
                     Box(
                         Modifier
                             .size(headerW, cellH)
-                            .background(if (r == traceRow) Color(0x33FFB300) else Color(0x11FFFFFF)),
+                            .background(if (r == traceRow) liveHeaderBg else headerBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             table.yAxisLabel(r, viewType) ?: "",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFFBFD3E3),
+                            style = AxisNumberStyle,
+                            color = headerFg,
                         )
                     }
                 }
             }
 
-            // the cells
+            // komórki
             Box(
                 Modifier
                     .weight(1f)
@@ -436,9 +524,9 @@ private fun MapGrid(
                             if (table.hasCell(r, c)) onCellDown(r, c)
                         })
                     }.pointerInput(table, version) {
-                        // After a long press, not on any drag: otherwise this node swallows every drag and the
-                        // horizontal/vertical scroll containers around the grid never see one, leaving a map
-                        // wider or taller than the screen impossible to scroll.
+                        // Dopiero po przytrzymaniu, nie przy każdym przeciągnięciu: inaczej ten węzeł połyka każde
+                        // przeciągnięcie, kontenery przewijania wokół siatki nie dostają żadnego i mapy szerszej
+                        // albo wyższej od ekranu nie da się przewinąć.
                         detectDragGesturesAfterLongPress(
                             onDragStart = { pos: Offset ->
                                 val c = (pos.x / cellWpx).toInt()
@@ -457,7 +545,7 @@ private fun MapGrid(
                         Row {
                             for (c in 0 until table.columns) {
                                 val has = table.hasCell(r, c)
-                                val base = if (has) Color(table.heatColorAt(r, c, viewType)) else Color(0xFF101820)
+                                val base = if (has) Color(table.heatColorAt(r, c, viewType)) else emptyCellBg
                                 val isSel = selected.contains(r to c)
                                 val isTrace = r == traceRow && c == traceCol
                                 val inTrail = trail.contains(r to c)
@@ -467,16 +555,16 @@ private fun MapGrid(
                                     Modifier
                                         .size(cellW, cellH)
                                         .background(base)
-                                        // A cell the recorded log reached is tinted, so the area the engine
-                                        // actually uses stands out from the rest of the map at a glance.
-                                        .then(if (onLogPath) Modifier.background(Color(0x3329B6F6)) else Modifier)
+                                        // Komórka, do której dotarł nagrany log, jest podbarwiona cyjanem, żeby
+                                        // obszar faktycznie używany przez silnik było widać na pierwszy rzut oka.
+                                        .then(if (onLogPath) Modifier.background(Live.copy(alpha = 0.20f)) else Modifier)
                                         .then(
                                             when {
                                                 isTrace -> Modifier.border(2.dp, Color.White)
-                                                isLogCursor -> Modifier.border(2.dp, Color(0xFF29B6F6))
-                                                isSel -> Modifier.border(2.dp, Color(0xFF4FC3F7))
-                                                inTrail -> Modifier.border(1.dp, Color(0x88FFFFFF))
-                                                else -> Modifier.border(1.dp, Color(0x22000000))
+                                                isLogCursor -> Modifier.border(2.dp, Live)
+                                                isSel -> Modifier.border(2.dp, SelectionBlue)
+                                                inTrail -> Modifier.border(1.dp, Color.White.copy(alpha = 0.53f))
+                                                else -> Modifier.border(1.dp, gridLine.copy(alpha = 0.35f))
                                             },
                                         ),
                                     contentAlignment = Alignment.Center,
@@ -484,8 +572,7 @@ private fun MapGrid(
                                     if (has) {
                                         Text(
                                             table.cellText(r, c, viewType) ?: "",
-                                            fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            style = CellNumberStyle,
                                             color = Color.White,
                                             textAlign = TextAlign.Center,
                                         )
@@ -500,10 +587,10 @@ private fun MapGrid(
 
         if (table.yAxisName.isNotBlank()) {
             Text(
-                "rows: " + axisShort(table.yAxisName, table.yAxisUnits),
-                fontSize = 9.sp,
-                color = Color(0xFF8AA4B8),
-                modifier = Modifier.padding(start = 6.dp),
+                "wiersze: " + axisShort(table.yAxisName, table.yAxisUnits),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
             )
         }
     }

@@ -1,111 +1,119 @@
-# VAGEDCSuite+ for Android
+# VAG Anything Tool
 
-An Android port of **VAGEDCSuite+** — the EDC15 map editor, live logger and ECU flasher — built around a
-pure-Kotlin core translated from the original C# (WinForms) sources.
+Edytor map, rejestrator danych na żywo i programator sterowników **Bosch EDC15** na Androida — port aplikacji
+VAGEDCSuite+ z Windowsa, zbudowany wokół rdzenia w czystym Kotlinie przetłumaczonego z oryginalnych źródeł C#.
 
-**You build the APK yourself** (see *Building* below). Nothing here was compiled against the real Android libraries,
-because this port was produced in an environment without access to Google's Maven repository; GitHub Actions does that
-part for you on the first push.
-
----
-
-## ⚠ Read this before you connect anything
-
-* **Writing an ECU can destroy it.** An interrupted write leaves the EDC15 without a working program. A phone is a
-  worse host for a flash write than a laptop: it can run out of battery, the USB-OTG plug can work loose, and Android
-  can kill an app in the background. The app holds a foreground service and a wake lock for the whole session, but
-  that cannot save you from a plug that falls out.
-* Keep a **battery charger on the car** and do not let the engine, ignition or phone lose power during a write.
-* **Always read and save the original image before writing anything**, and keep that file.
-* **Correct the checksums after every edit** (File screen → *Correct*). EDC15 misbehaves on a bad checksum.
-* Recovery mode exists for a soft-bricked ECU, but a failed write can also need bench tools (boot mode) that this app
-  deliberately does not implement.
-
-The flash code is a port of [kw1281test](https://github.com/gmenounos/kw1281test)'s EDC15 support, byte for byte, but
-**no part of this port has been tested against a real ECU** — only against simulated ECUs in the core's self-tests.
-Treat the first read as an experiment, on an ECU you can afford to lose, and do not write until a read works reliably.
+**APK budujesz sam** (patrz *Budowanie*). Nic tutaj nie było kompilowane z prawdziwymi bibliotekami Androida,
+bo port powstał w środowisku bez dostępu do repozytorium Google; tę część robi za Ciebie GitHub Actions przy
+pierwszym wypchnięciu.
 
 ---
 
-## What it does
+## ⚠ Przeczytaj, zanim cokolwiek podłączysz
 
-| Screen | What you get |
+* **Zapis do sterownika może go zniszczyć.** Przerwany zapis zostawia EDC15 bez działającego programu. Telefon
+  jest gorszym gospodarzem dla takiej operacji niż laptop: może paść bateria, wtyk USB-OTG potrafi się obluzować,
+  a Android bywa skłonny ubić aplikację w tle. Aplikacja trzyma usługę pierwszoplanową, blokadę uśpienia i nie
+  pozwala wygasić ekranu w trakcie zapisu, ale to nie uratuje Cię przed wypadniętą wtyczką.
+* Trzymaj **prostownik na aucie** i nie dopuść do utraty zasilania silnika, zapłonu ani telefonu podczas zapisu.
+* **Zawsze najpierw odczytaj i zapisz oryginalny wsad**, i zachowaj ten plik.
+* **Po każdej edycji popraw sumy kontrolne** (ekran Wsad → *Popraw*). EDC15 przy złej sumie zachowuje się
+  nieprzewidywalnie.
+* Tryb awaryjny istnieje dla miękko zablokowanego sterownika, ale nieudany zapis może też wymagać narzędzi
+  warsztatowych (tryb boot), których ta aplikacja świadomie nie obsługuje.
+
+Kod programatora to wierny, bajt po bajcie, port obsługi EDC15 z projektu
+[kw1281test](https://github.com/gmenounos/kw1281test), ale **żadna część tego portu nie była sprawdzona na
+prawdziwym sterowniku** — tylko na symulowanych sterownikach w testach rdzenia. Pierwszy odczyt potraktuj jak
+eksperyment, na sterowniku, który możesz stracić, i nie zapisuj, dopóki odczyt nie zacznie działać powtarzalnie.
+
+---
+
+## Co potrafi
+
+| Ekran | Co dostajesz |
 |---|---|
-| **File** | Open a 512 KB EDC15P `.bin`, see the Bosch / part / software numbers and the detected maps and code blocks, verify and correct checksums, apply or remove the **fast-diag patch** and the **hot-start fix**, save as a new file, undo/redo. |
-| **Maps** | Every detected map grouped by category, with search, a code-block filter, hidden maps, and the Tuning shortcuts of the Windows ribbon (driver wish, SVRL, PID boost maps, BIP, switches). |
-| **Map editor** | The table with the original's heat colouring, axis headers with real units, cell selection by long-press and drag, `+/−`, `×%`, set, smooth (linear and proportional), zero/max, hex / decimal / converted views, per-map undo, and **map trace** in two forms: *live* — while a session runs, the cell the engine is in right now is ringed and the recent path shaded — and *from a log*, where a recorded VCDS drive is drawn over the map, every cell it ever reached tinted, with a time cursor you scrub from the log viewer. |
-| **Live** | Connects to **controller 01 — Engine** over the KKL cable and shows its identification. Measuring blocks are picked from a list that carries each group's channel names (and any group can be added by number), then read in turn — standard KW1281 groups and the **fast group 96** of a patched ECU. Parameters are ticked individually from a list showing the live value and min/max, the ticked ones are charted, and the run records a **VCDS-style CSV** you save as a file, with markers. |
-| **ECU** | Read the full 512 KB flash and write an image back over KWP2000 with the RAM loader, with variant and speed options, per-sector or full writes, verification and recovery mode. |
-| **Tools** | Hex viewer/editor, VCDS log viewer (chart, per-channel stats, a time cursor and the map-trace controls), EOI calculator, injector-duration extrapolation, VIN decoder, hidden-map editor. |
+| **Wsad** | Otwarcie wsadu EDC15P 512 KB (`.bin`), numery Bosch / części / oprogramowania, liczba znalezionych map i bloków kodu, sprawdzanie i poprawianie sum kontrolnych, nałożenie i zdjęcie **łatki szybkiej diagnostyki** oraz **poprawki gorącego startu**, zapis do nowego pliku, cofanie i ponawianie. |
+| **Mapy** | Wszystkie wykryte mapy pogrupowane po kategoriach, z wyszukiwarką, filtrem bloków kodu, ukrywaniem map i skrótami „Tuning" znanymi ze wstążki wersji na Windows (dawka kierowcy, SVRL, mapy doładowania PID, BIP, przełączniki). |
+| **Edytor mapy** | Tabela z oryginalnym kolorowaniem, nagłówki osi w prawdziwych jednostkach, zaznaczanie długim przytrzymaniem i przeciągnięciem, `+/−`, `× %`, ustawienie wartości, wygładzanie (liniowe i proporcjonalne), zero/maks., widok szesnastkowy / dziesiętny / przeliczony, cofanie per mapa oraz **ślad na mapie** w dwóch odmianach: *na żywo* — pierścień na komórce, w której silnik jest w tej chwili, i cieniowany ogon — oraz *z logu*, gdzie nagrany przejazd rysuje się na mapie, a każda odwiedzona komórka jest podbarwiona, z kursorem czasu przesuwanym w przeglądarce logów. |
+| **Na żywo** | Połączenie ze **sterownikiem 01 — silnik** przez kabel KKL, z jego identyfikacją. Bloki pomiarowe wybierasz z listy, która zna nazwy kanałów każdej grupy (dowolną grupę można też dopisać numerem), a czytane są po kolei — zwykłe grupy KW1281 i **szybka grupa 96** w sterowniku z łatką. Parametry zaznaczasz pojedynczo na liście z bieżącą wartością i min/maks., zaznaczone trafiają na wykres, a przebieg nagrywasz do **CSV w formacie VCDS** zapisywanego jako plik, ze znacznikami. |
+| **Sterownik** | Odczyt całych 512 KB i zapis wsadu z powrotem przez KWP2000 z loaderem w RAM-ie, z wyborem wariantu i prędkości, zapisem sektorowym lub pełnym, weryfikacją i trybem awaryjnym. |
+| **Narzędzia** | Podgląd i edytor szesnastkowy, przeglądarka logów VCDS (wykres, statystyki kanałów, kursor czasu i sterowanie śladem na mapie), kalkulator EOI, ekstrapolacja czasów wtrysku, dekoder VIN, edytor ukrytych map. |
 
-## Hardware
+## Sprzęt
 
-A **KKL / "dumb" K-line cable** (FTDI FT232R, CH340, CP210x or PL2303) plus a **USB-OTG adapter**. The app asks for
-USB permission the first time the cable is plugged in. Bluetooth and Wi-Fi ELM327 adapters are **not** supported: the
-EDC15 protocols here need direct control of the line (5-baud wake-up, break pulses, exact timing), which an ELM327
-firmware does not give you.
+Kabel **KKL** („głupi", bez interpretera) na układzie FTDI FT232R, CH340, CP210x lub PL2303 i **przejściówka
+USB-OTG**. Aplikacja poprosi o uprawnienie USB przy pierwszym podłączeniu. Przejściówki ELM327 (Bluetooth, Wi-Fi)
+**nie są obsługiwane**: protokoły EDC15 wymagają bezpośredniego sterowania linią (budzenie 5-bodowe, impulsy
+break, dokładne czasy), czego firmware ELM327 nie udostępnia.
 
-## Building
+## Budowanie
 
-### GitHub Actions (no tools needed on your side)
+### GitHub Actions (nie potrzebujesz żadnych narzędzi)
 
-1. Create a repository and push this folder to it (`main` or `master`).
-2. The workflow in `.github/workflows/android.yml` runs on every push. Open the **Actions** tab, wait for
-   *Android APK* to finish, and download the **VAGEDCSuitePlus-Android-debug-apk** artifact.
-3. Unzip it and install the `.apk` on the phone (allow "install from unknown sources" for your file manager).
-4. Pushing a tag that starts with `v` (e.g. `git tag v0.1.0 && git push --tags`) also attaches the APK to a GitHub
-   release, which is an easier link to install from on the phone.
+1. Załóż repozytorium i wypchnij do niego zawartość tego folderu (gałąź `main` albo `master`).
+2. Przepływ z `.github/workflows/android.yml` uruchamia się przy każdym wypchnięciu. Wejdź w zakładkę **Actions**,
+   poczekaj, aż *Android APK* się zakończy, i pobierz artefakt **VAG-Anything-Tool-debug-apk**.
+3. Rozpakuj zip i zainstaluj `.apk` na telefonie (zezwól menedżerowi plików na instalację z nieznanych źródeł).
+4. Wypchnięcie tagu zaczynającego się od `v` (np. `git tag v0.1.0 && git push --tags`) dodatkowo dołącza APK do
+   wydania na GitHubie — z takiego linku instaluje się wprost na telefonie.
 
-The debug APK is signed with the standard debug key — fine for your own phone, not for distribution.
+APK jest podpisany standardowym kluczem debugowym — wystarczy na własny telefon, nie nadaje się do dystrybucji.
 
-### Locally (Android Studio)
+### Lokalnie (Android Studio)
 
-Open the folder, let Gradle sync, then *Build → Build APK(s)*, or `./gradlew :app:assembleDebug`.
-Requires JDK 17 and the Android SDK (compileSdk 35). Minimum Android version: 8.0 (API 26).
+Otwórz folder, poczekaj na synchronizację Gradle, potem *Build → Build APK(s)* albo `./gradlew :app:assembleDebug`.
+Wymaga JDK 17 i Android SDK (compileSdk 35). Minimalna wersja Androida: 8.0 (API 26).
 
-## Layout
+## Układ projektu
 
 ```
-core/     pure Kotlin/JVM, no Android dependencies — the translated logic
-  parser/     EDC15P map detection (port of EDC15PFileParser.cs, ~6.7k lines of C#)
-  checksum/   EDC15P checksum verify/correct
-  patch/      fast-diag patch, hot-start fix, program families, hidden maps
-  map/        map data layer: tables, edit operations, live trace, tuning shortcuts
-  kline/      live K-line: KW1281 / KWP2000 sessions, fast groups, CSV recorder
-  flash/      KWP2000 + RAM loader: flash read/write, EEPROM, sector checksums
-  calc/       EOI calculator, injector-duration extrapolation
-  logs/       VCDS CSV log parsing
-  session/    an opened image with undo/redo
-app/      the Android app (Jetpack Compose) and the USB-serial transport
-tools/    run-selftests.sh — runs the core's self-tests with a standalone kotlinc
+core/     czysty Kotlin/JVM, bez zależności od Androida — przetłumaczona logika
+  parser/     wykrywanie map EDC15P (port EDC15PFileParser.cs, ~6,7 tys. linii C#)
+  checksum/   sprawdzanie i poprawianie sum kontrolnych EDC15P
+  patch/      łatka szybkiej diagnostyki, poprawka gorącego startu, rodziny programów, ukryte mapy
+  map/        warstwa danych map: tabele, operacje edycji, ślad, skróty tuningowe
+  kline/      K-line na żywo: sesje KW1281 / KWP2000, szybkie grupy, katalog bloków, zapis CSV
+  flash/      KWP2000 + loader w RAM: odczyt i zapis pamięci, EEPROM, sumy sektorów
+  calc/       kalkulator EOI, ekstrapolacja czasów wtrysku
+  logs/       parsowanie logów CSV z VCDS i podawanie ich jako źródła śladu
+  session/    otwarty wsad z cofaniem zmian
+app/      aplikacja na Androida (Jetpack Compose) i transport USB-serial
+tools/    run-selftests.sh — uruchamia testy rdzenia samodzielnym kotlinc-em
 ```
 
-### Self-tests
+### Testy rdzenia
 
-The core carries its own tests (simulated ECUs for the K-line and loader protocols, synthetic images for the parser,
-checksums and patches). They are plain `main()` programs so they need no test framework:
+Rdzeń ma własne testy (symulowane sterowniki dla protokołów K-line i loadera, syntetyczne wsady dla parsera, sum
+kontrolnych i łatek, log VCDS dla śladu na mapie). To zwykłe programy z `main()`, więc nie potrzebują żadnego
+frameworka:
 
 ```bash
-KOTLINC=/path/to/kotlinc tools/run-selftests.sh
+KOTLINC=/ścieżka/do/kotlinc tools/run-selftests.sh
 ```
 
-All of them pass. What they cannot prove is behaviour against real hardware — see the warning above.
+Wszystkie przechodzą. Czego nie są w stanie udowodnić — zachowania wobec prawdziwego sprzętu; patrz ostrzeżenie
+wyżej.
 
-## How it was checked, and what that is worth
+## Jak to było sprawdzane
 
-* The **core** is covered by its own self-tests (above): simulated ECUs for the KW1281 / KWP2000 / RAM-loader
-  protocols, synthetic images for the parser, checksums and patches. All pass.
-* The **app layer** could not be compiled against the real Compose here (blocked repository), so it was type-checked
-  against hand-written stubs and then reviewed three times — for Compose/Android API correctness, for flash-path
-  safety, and once more after the fixes. That found and fixed, among others: a build-breaking `remember` inside a
-  `LazyColumn`, a foreground service that could kill the process mid-write on Android 14+, a theme change that
-  detached the Stop button from a running write, a USB connection leak that blocked the retry which recovers a
-  soft-bricked ECU, and a read loop that dropped bytes at high baud rates.
-* What none of that proves: **behaviour against real hardware**. The first read on a real ECU is still the first
-  real test this code has ever had.
+* **Rdzeń** pokrywają jego własne testy (wyżej).
+* **Warstwy aplikacji** nie dało się tutaj skompilować z prawdziwym Compose (zablokowane repozytorium), więc była
+  sprawdzana typowo wobec ręcznie napisanych namiastek API, a potem trzykrotnie przejrzana — pod kątem zgodności
+  API Compose/Androida, bezpieczeństwa ścieżki zapisu i jeszcze raz po poprawkach. Wykryto i naprawiono m.in.:
+  `remember` wewnątrz `LazyColumn` (blokowało build), usługę pierwszoplanową mogącą ubić proces w trakcie zapisu
+  na Androidzie 14+, zmianę motywu odczepiającą przycisk Stop od trwającego zapisu, wyciek połączenia USB
+  blokujący ponowną próbę ratującą sterownik oraz pętlę odczytu gubiącą bajty przy wysokich prędkościach.
+* Czego to nie dowodzi: **zachowania na prawdziwym sprzęcie**. Pierwszy odczyt na realnym sterowniku wciąż będzie
+  pierwszym prawdziwym testem tego kodu.
 
-## What was left out
+## Czego świadomie nie ma
 
-Deliberately not ported: EDC16/EDC17, MSA and Marelli support, the EEPROM *boot-mode* variants (bench-only), XDF
-export, Excel/report export, and the Windows dashboard's tile editor. The parser's map detection and the EDC15P
-checksum code cover EDC15P only, as the original's Android-relevant path does.
+Nieprzeniesione: obsługa EDC16/EDC17, MSA i Marelli, warianty EEPROM w trybie boot (tylko na stole), eksport XDF,
+eksport do Excela i raportów oraz edytor kafelków pulpitu z wersji na Windows. Wykrywanie map i sumy kontrolne
+obejmują wyłącznie EDC15P — tak jak ścieżka oryginału istotna na Androidzie.
+
+## Licencje
+
+Kroje pisma dołączone do aplikacji: **Barlow Condensed** i **JetBrains Mono**, oba na licencji SIL Open Font
+License 1.1 — teksty licencji w `app/src/main/assets/licenses/`.

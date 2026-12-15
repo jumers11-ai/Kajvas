@@ -49,7 +49,7 @@ class UsbSerialTransport(
                 connection.controlTransfer(0x40, 0x09, 1, port.getPortNumber() + 1, null, 0, 1000)
             } catch (e: Exception) {
                 // Not fatal: every round trip just costs the chip's default 16 ms instead of 1 ms.
-                onNote?.invoke("$portName: could not set the FTDI latency timer (${e.message}); the link will be slow.")
+                onNote?.invoke("$portName: nie udało się ustawić licznika opóźnienia FTDI (${e.message}); łącze będzie wolne.")
             }
         }
     }
@@ -76,11 +76,11 @@ class UsbSerialTransport(
     }
 
     override fun setDtr(on: Boolean) {
-        try { port.setDTR(on) } catch (e: Exception) { onNote?.invoke("$portName: DTR failed: ${e.message}") }
+        try { port.setDTR(on) } catch (e: Exception) { onNote?.invoke("$portName: ustawienie DTR nie powiodło się: ${e.message}") }
     }
 
     override fun setRts(on: Boolean) {
-        try { port.setRTS(on) } catch (e: Exception) { onNote?.invoke("$portName: RTS failed: ${e.message}") }
+        try { port.setRTS(on) } catch (e: Exception) { onNote?.invoke("$portName: ustawienie RTS nie powiodło się: ${e.message}") }
     }
 
     override fun setBreak(on: Boolean) {
@@ -97,10 +97,10 @@ class UsbSerialTransport(
         } catch (e: UnsupportedOperationException) {
             if (!purgeUnsupportedLogged) {
                 purgeUnsupportedLogged = true
-                onNote?.invoke("$portName: the cable does not support a hardware buffer purge; draining in software.")
+                onNote?.invoke("$portName: kabel nie obsługuje sprzętowego czyszczenia bufora; opróżniam programowo.")
             }
         } catch (e: Exception) {
-            onNote?.invoke("$portName: buffer purge failed: ${e.message}")
+            onNote?.invoke("$portName: czyszczenie bufora nie powiodło się: ${e.message}")
         }
         // Drain what is already queued. Two consecutive empty reads ~8 ms apart, rather than one, because a byte
         // still in flight would otherwise survive the purge and desynchronise the next block.
@@ -125,7 +125,7 @@ class UsbSerialTransport(
         val deadline = System.nanoTime() + readTimeout.toLong() * 1_000_000L
         while (true) {
             val left = ((deadline - System.nanoTime()) / 1_000_000L).toInt()
-            if (left <= 0) throw SerialTimeoutException("Read timeout ($readTimeout ms) on $portName")
+            if (left <= 0) throw SerialTimeoutException("Przekroczony czas odczytu ($readTimeout ms) na $portName")
             val n = port.read(rx, left)
             if (n > 0) {
                 rxPos = 0

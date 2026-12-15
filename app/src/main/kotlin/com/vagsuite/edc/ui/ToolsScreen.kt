@@ -9,15 +9,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,9 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import com.vagsuite.edc.AppState
@@ -57,21 +56,29 @@ import vagsuite.util.VINDecoder
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ToolsScreen(state: AppState, onSaveAs: (ByteArray, String) -> Unit) {
+fun ToolsScreen(state: AppState) {
     val session = state.session
     val rev = state.revision     // read so every tool recomputes after an edit
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
 
-        SectionCard("Viewers") {
+        ScreenHeader("Narzędzia", "Kalkulatory, dekoder VIN i podglądy")
+
+        SectionCard("Podglądy") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { state.go(Screen.Hex(0)) }) { Text("Hex viewer") }
-                OutlinedButton(onClick = { state.go(Screen.LogViewer) }) { Text("Log viewer") }
+                OutlinedButton(
+                    onClick = { state.go(Screen.Hex(0)) },
+                    modifier = Modifier.heightIn(min = 40.dp),
+                ) { Text("Podgląd szesnastkowy", style = MaterialTheme.typography.labelLarge) }
+                OutlinedButton(
+                    onClick = { state.go(Screen.LogViewer) },
+                    modifier = Modifier.heightIn(min = 40.dp),
+                ) { Text("Podgląd logu", style = MaterialTheme.typography.labelLarge) }
             }
             Text(
-                "The hex viewer shows the open image from 0x0. The log viewer opens VCDS measuring-block logs (.CSV) " +
-                    "with its own Open log… button.",
-                fontSize = 12.sp,
+                "Podgląd szesnastkowy pokazuje otwarty wsad od adresu 0x0. Podgląd logu otwiera logi bloków " +
+                    "pomiarowych z VCDS (.CSV) własnym przyciskiem „Otwórz log…”.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
@@ -90,19 +97,22 @@ fun ToolsScreen(state: AppState, onSaveAs: (ByteArray, String) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<SymbolHelper>?) {
-    SectionCard("End of injection (EOI)") {
+    SectionCard("Koniec wtrysku (EOI)") {
         if (image == null || symbols == null) {
-            Text("Open a file first.", fontSize = 13.sp)
+            Text("Najpierw otwórz plik.", style = MaterialTheme.typography.bodyMedium)
             return@SectionCard
         }
         val collection = state.session?.parse?.symbols
         if (collection == null) {
-            Text("Open a file first.", fontSize = 13.sp)
+            Text("Najpierw otwórz plik.", style = MaterialTheme.typography.bodyMedium)
             return@SectionCard
         }
         val maps = remember(state.revision, collection) { EoiCalculator.soiMaps(collection) }
         if (maps.isEmpty()) {
-            Text("No start of injection maps found in this file.", fontSize = 13.sp)
+            Text(
+                "W tym pliku nie znaleziono map początku wtrysku.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             return@SectionCard
         }
         var soi by remember(maps) { mutableStateOf(EoiCalculator.defaultSoi(maps, state.tuningCodeBlock) ?: maps[0]) }
@@ -111,14 +121,21 @@ private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<Symbo
         var failure by remember { mutableStateOf<String?>(null) }
         var show by remember { mutableStateOf("EOI") }
 
-        Text("End of injection (degrees ATDC) from the duration maps and this SOI map:", fontSize = 13.sp)
+        Text(
+            "Koniec wtrysku (stopnie ATDC, po GMP) z map czasów wtrysku i tej mapy początku wtrysku:",
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Box {
-            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Text(soi.Varname, fontSize = 12.sp)
+            OutlinedButton(
+                onClick = { open = true },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 40.dp),
+            ) {
+                // Nazwa mapy pochodzi z parsera i służy do porównania z wersją na Windows — nie tłumaczymy jej.
+                Text(soi.Varname, style = TechStyle, color = MaterialTheme.colorScheme.onSurface)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 for (m in maps) DropdownMenuItem(
-                    text = { Text(m.Varname, fontSize = 12.sp) },
+                    text = { Text(m.Varname, style = TechStyle, color = MaterialTheme.colorScheme.onSurface) },
                     onClick = { soi = m; open = false; result = null; failure = null },
                 )
             }
@@ -126,7 +143,7 @@ private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<Symbo
         Button(
             onClick = {
                 // The grid is an interpolation over every cell of every duration map: CPU work, off the main thread.
-                state.runJob("Computing the EOI…") {
+                state.runJob("Obliczanie EOI…") {
                     try {
                         val r = withContext(Dispatchers.Default) {
                             EoiCalculator.compute(image, collection, soi)
@@ -135,21 +152,38 @@ private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<Symbo
                         failure = null
                     } catch (e: IllegalArgumentException) {
                         result = null
-                        failure = "Cannot compute the EOI: ${e.message}"
+                        failure = "Nie można obliczyć EOI: ${e.message}"
                     }
                 }
             },
-            modifier = Modifier.padding(top = 8.dp),
-        ) { Text("Show") }
+            modifier = Modifier.padding(top = 8.dp).heightIn(min = 40.dp),
+        ) { Text("Pokaż", style = MaterialTheme.typography.labelLarge) }
 
-        failure?.let { Text(it, fontSize = 13.sp, color = FailRed, modifier = Modifier.padding(top = 8.dp)) }
+        failure?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = FailRed,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
 
         val r = result
         if (r != null) {
-            Text(EoiCalculator.eoiMapName(soi), fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            Text(
+                EoiCalculator.eoiMapName(soi),
+                style = TechStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 10.dp),
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Klucze zostają angielskie (sterują wyborem), widoczna jest tylko polska etykieta.
                 for (what in listOf("SOI", "Duration", "EOI")) {
-                    FilterChip(selected = show == what, onClick = { show = what }, label = { Text(what) })
+                    FilterChip(
+                        selected = show == what,
+                        onClick = { show = what },
+                        label = { Text(toolsSeriesLabel(what), style = MaterialTheme.typography.labelMedium) },
+                    )
                 }
             }
             val z = when (show) {
@@ -159,11 +193,12 @@ private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<Symbo
             }
             Text(
                 when (show) {
-                    "SOI" -> "Start of injection, degrees BTDC"
-                    "Duration" -> "Injector duration, degrees crank"
-                    else -> "End of injection, degrees ATDC"
-                } + " — rows ${soi.X_axis_descr.ifBlank { "rpm" }}, columns ${soi.Y_axis_descr.ifBlank { "IQ" }} (mg/stroke)",
-                fontSize = 12.sp,
+                    "SOI" -> "Początek wtrysku, stopnie BTDC (przed GMP)"
+                    "Duration" -> "Czas wtrysku, stopnie obrotu wału"
+                    else -> "Koniec wtrysku, stopnie ATDC (po GMP)"
+                } + " — wiersze ${soi.X_axis_descr.ifBlank { "rpm" }}, kolumny " +
+                    "${soi.Y_axis_descr.ifBlank { "IQ" }} (mg/skok)",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -176,24 +211,31 @@ private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<Symbo
     }
 }
 
+/** Polska etykieta na przełącznik serii; klucz pozostaje angielski. */
+private fun toolsSeriesLabel(key: String): String = when (key) {
+    "SOI" -> "SOI"
+    "Duration" -> "Czas wtrysku"
+    else -> "EOI"
+}
+
 /** A map as a scrolling table: first column the row axis, first row the column axis. */
 @Composable
 private fun ToolsGrid(header: List<String>, rows: List<String>, cells: Array<DoubleArray>) {
     Column(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState())) {
         Row {
-            Text("", Modifier.width(56.dp), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            for (h in header) Text(h, Modifier.width(52.dp), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            Text("", Modifier.width(56.dp), style = TechStyle)
+            for (h in header) Text(h, Modifier.width(52.dp), style = TechStyle)
         }
         for (i in rows.indices) {
             Row {
-                Text(rows[i], Modifier.width(56.dp), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                Text(rows[i], Modifier.width(56.dp), style = TechStyle)
                 val line = if (i < cells.size) cells[i] else DoubleArray(0)
                 for (j in header.indices)
                     Text(
                         if (j < line.size) toolsNum(line[j]) else "",
                         Modifier.width(52.dp),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        style = NumberStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
             }
         }
@@ -208,15 +250,18 @@ private fun toolsNum(v: Double): String =
 /** frmExtrapolateDurations: target IQ, codeblocks, the SOI-axis box and the preview of the new IQ axes. */
 @Composable
 private fun ToolsExtrapolateCard(state: AppState) {
-    SectionCard("Extrapolate injector durations") {
+    SectionCard("Ekstrapolacja czasów wtrysku") {
         val session = state.session
         if (session == null) {
-            Text("Open a file first.", fontSize = 13.sp)
+            Text("Najpierw otwórz plik.", style = MaterialTheme.typography.bodyMedium)
             return@SectionCard
         }
         val blocks = remember(state.revision) { DurationExtrapolator.codeBlocks(session.parse.symbols) }
         if (blocks.isEmpty()) {
-            Text("no \"${DurationExtrapolator.MapName}\" maps found", fontSize = 13.sp)
+            Text(
+                "nie znaleziono map „${DurationExtrapolator.MapName}”",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             return@SectionCard
         }
         // The dialog's NumericUpDown: 1..300, 70 by default.
@@ -232,48 +277,64 @@ private fun ToolsExtrapolateCard(state: AppState) {
         val chosen = DurationExtrapolator.selectedBlocks(blocks, blockIndex)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Extrapolate up to (mg/stroke):", fontSize = 13.sp, modifier = Modifier.width(170.dp))
+            Text(
+                "Ekstrapoluj do (mg/skok):",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.width(150.dp),
+            )
             OutlinedTextField(
                 value = targetText,
                 onValueChange = { targetText = it.filter { c -> c.isDigit() }.take(3) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = NumberStyle,
                 modifier = Modifier.width(100.dp),
             )
         }
         Box {
-            OutlinedButton(onClick = { blocksOpen = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Text(toolsBlockLabel(state, blocks, blockIndex), fontSize = 12.sp)
+            OutlinedButton(
+                onClick = { blocksOpen = true },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 40.dp),
+            ) {
+                Text(toolsBlockLabel(state, blocks, blockIndex), style = MaterialTheme.typography.bodyMedium)
             }
             DropdownMenu(expanded = blocksOpen, onDismissRequest = { blocksOpen = false }) {
                 for (i in 0..blocks.size) DropdownMenuItem(
-                    text = { Text(toolsBlockLabel(state, blocks, i), fontSize = 12.sp) },
+                    text = {
+                        Text(toolsBlockLabel(state, blocks, i), style = MaterialTheme.typography.bodyMedium)
+                    },
                     onClick = { blockIndex = i; blocksOpen = false },
                 )
             }
         }
         Row(
-            Modifier.fillMaxWidth().clickable { withSoi = !withSoi }.padding(top = 4.dp),
+            Modifier.fillMaxWidth().clickable { withSoi = !withSoi }.heightIn(min = 40.dp).padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(checked = withSoi, onCheckedChange = { withSoi = it })
             Text(
-                "Extend the SOI maps' IQ axis up to the target too (as the durations; values resampled)",
-                fontSize = 12.sp,
+                "Rozszerz też oś dawki wtrysku map początku wtrysku do wartości docelowej (tak jak czasy " +
+                    "wtrysku; wartości przepróbkowane)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
         Text(
-            "Duration maps 00 to 04 get their IQ axis extended up to the target, with values interpolated below the " +
-                "stock top IQ and extrapolated above it (as eoi.py -x). The open file is changed; each change is in " +
-                "the transaction log.",
-            fontSize = 12.sp,
+            "Mapy czasów wtrysku od 00 do 04 dostają oś dawki wtrysku rozszerzoną do wartości docelowej, " +
+                "z wartościami interpolowanymi poniżej fabrycznej górnej dawki i ekstrapolowanymi powyżej niej " +
+                "(jak eoi.py -x). Otwarty plik zostaje zmieniony; każda zmiana trafia do dziennika transakcji.",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),
         )
 
         // The preview plans the whole change: pure arithmetic over the image, so never on the main thread.
         LaunchedEffect(targetText, blockIndex, withSoi, state.revision) {
-            if (!valid) { preview = emptyList(); failure = "Cannot extrapolate: the target IQ must be 1 to 300 mg"; return@LaunchedEffect }
+            if (!valid) {
+                preview = emptyList()
+                failure = "Nie można ekstrapolować: docelowa dawka wtrysku musi wynosić od 1 do 300 mg"
+                return@LaunchedEffect
+            }
             try {
                 val lines = withContext(Dispatchers.Default) {
                     val results = ArrayList<DurationExtrapolator.MapResult>()
@@ -285,44 +346,52 @@ private fun ToolsExtrapolateCard(state: AppState) {
                 failure = null
             } catch (e: IllegalArgumentException) {
                 preview = emptyList()
-                failure = "Cannot extrapolate: ${e.message}"
+                failure = "Nie można ekstrapolować: ${e.message}"
             }
         }
 
-        failure?.let { Text(it, fontSize = 12.sp, color = FailRed, modifier = Modifier.padding(top = 8.dp)) }
+        failure?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = FailRed,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         if (preview.isNotEmpty()) {
             Column(
                 Modifier.padding(top = 8.dp).heightIn(max = 260.dp).verticalScroll(rememberScrollState())
                     .horizontalScroll(rememberScrollState()),
             ) {
-                for (l in preview) Text(l, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                for (l in preview) Text(l, style = TechStyle, color = MaterialTheme.colorScheme.onSurface)
             }
         }
 
         Button(
             onClick = {
-                state.runJob("Extrapolating the durations…") {
+                state.runJob("Ekstrapolacja czasów wtrysku…") {
                     val results = ArrayList<DurationExtrapolator.MapResult>()
                     val soiResults = ArrayList<DurationExtrapolator.SoiAxisResult>()
                     val writes = withContext(Dispatchers.Default) {
                         DurationExtrapolator.planWithSoi(session.image, session.parse.symbols, chosen, target!!, withSoi, results, soiResults)
                     }
-                    val note = "Extrapolated to $target mg"
+                    val note = "Ekstrapolowano do $target mg"
                     // One undo step for the whole plan; the file must end up holding exactly the planned bytes.
                     val changed = state.mutate(note) { bytes -> DurationExtrapolator.applyTo(bytes, writes) }
                     for (r in results) state.logLine(r.Name + ": " + DurationExtrapolator.axisText(r.NewIq))
                     for (r in soiResults)
                         state.logLine(r.Name + ": " + (r.New?.let { DurationExtrapolator.axisText(it) } ?: r.Skipped ?: ""))
-                    state.toast = if (!changed) "$note: nothing changed."
-                    else "$note. Correct the checksums on the File screen before flashing."
+                    state.toast = if (!changed) "$note: nic się nie zmieniło."
+                    else "$note. Popraw sumy kontrolne na ekranie pliku przed zapisem do sterownika."
                 }
             },
             enabled = valid && failure == null,
-            modifier = Modifier.padding(top = 8.dp),
-        ) { Text("Extrapolate") }
+            modifier = Modifier.padding(top = 8.dp).heightIn(min = 40.dp),
+        ) { Text("Ekstrapoluj", style = MaterialTheme.typography.labelLarge) }
         Text(
-            "The checksums are not corrected here: check and correct them on the File screen before flashing.",
-            fontSize = 12.sp,
+            "Sumy kontrolne nie są tu poprawiane: sprawdź je i popraw na ekranie pliku przed zapisem do " +
+                "sterownika.",
+            style = MaterialTheme.typography.bodySmall,
             color = WarnAmber,
             modifier = Modifier.padding(top = 6.dp),
         )
@@ -331,41 +400,43 @@ private fun ToolsExtrapolateCard(state: AppState) {
 
 /** "All codeblocks" (index 0) or "Codeblock " + the same label the map names use. */
 private fun toolsBlockLabel(state: AppState, blocks: List<Int>, index: Int): String =
-    if (index <= 0) "All codeblocks"
-    else "Codeblock " + TuningCodeBlock.describe(blocks[index - 1], state.session?.parse?.codeBlocks)
+    if (index <= 0) "Wszystkie bloki kodu"
+    else "Blok kodu " + TuningCodeBlock.describe(blocks[index - 1], state.session?.parse?.codeBlocks)
 
 // -------------------------------------------------------------------------------------------------- VIN decoder
 
 /** frmDecodeVIN: the 17-character VIN and what it says about the car. */
 @Composable
 private fun ToolsVinCard() {
-    SectionCard("VIN decoder") {
+    SectionCard("Dekoder VIN") {
         var vin by remember { mutableStateOf("") }
         OutlinedTextField(
             value = vin,
             onValueChange = { vin = it.trim().take(17) },
             singleLine = true,
-            label = { Text("VIN (17 characters)") },
+            label = { Text("VIN (17 znaków)", style = MaterialTheme.typography.bodySmall) },
+            textStyle = NumberStyle,
             modifier = Modifier.fillMaxWidth(),
         )
         if (vin.length != 17) {
             Text(
-                "A VIN has 17 characters, for example WVWZZZ1KZ4B002803.",
-                fontSize = 12.sp,
+                "VIN ma 17 znaków, na przykład WVWZZZ1KZ4B002803.",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
             )
             return@SectionCard
         }
         val info = remember(vin) { VINDecoder().decodeVINNumber(vin) }
+        // Etykiety po polsku, wartości dokładnie takie, jakie zwraca rdzeń.
         Column(Modifier.padding(top = 8.dp)) {
-            KeyValue("Concern", info.Concern.ifBlank { "-" }, mono = false)
-            KeyValue("Make", info.Make.ifBlank { "-" }, mono = false)
+            KeyValue("Koncern", info.Concern.ifBlank { "-" }, mono = false)
+            KeyValue("Marka", info.Make.ifBlank { "-" }, mono = false)
             KeyValue("Model", info.Model.ifBlank { "-" }, mono = false)
-            KeyValue("Platform", info.Platform.ifBlank { "-" }, mono = false)
-            KeyValue("Model year", if (info.Makeyear == 0) "-" else info.Makeyear.toString())
-            KeyValue("Plant", info.PlantInfo.ifBlank { "-" }, mono = false)
-            KeyValue("Engine type", info.EngineType.ifBlank { "-" }, mono = false)
+            KeyValue("Platforma", info.Platform.ifBlank { "-" }, mono = false)
+            KeyValue("Rok modelowy", if (info.Makeyear == 0) "-" else info.Makeyear.toString())
+            KeyValue("Fabryka", info.PlantInfo.ifBlank { "-" }, mono = false)
+            KeyValue("Typ silnika", info.EngineType.ifBlank { "-" }, mono = false)
         }
     }
 }
@@ -373,37 +444,47 @@ private fun ToolsVinCard() {
 // ------------------------------------------------------------------------------------------------- hidden maps
 
 /** The Edit dialog of HiddenMaps: the hidden names plus the open file's maps, with a search box. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ToolsHiddenMapsCard(state: AppState) {
-    SectionCard("Hidden maps") {
+    SectionCard("Ukryte mapy") {
         var filter by remember { mutableStateOf("") }
         val all = remember(state.revision, state.hiddenMaps.size) {
             HiddenMaps.editCandidates(state.hiddenMaps, state.session?.parse?.symbols)
         }
-        // The ticks the user is editing; Apply writes them back (the C# OK button).
-        val ticked = remember(all) { mutableStateListOf<String>().apply { addAll(state.hiddenMaps) } }
+        // Zaznaczenia, które użytkownik właśnie edytuje; „Zastosuj" zapisuje je z powrotem (przycisk OK z wersji
+        // na Windows). Klucz to Unit, a nie `all`: lista kandydatów zmienia się po każdym zastosowaniu, a
+        // kluczowanie na niej kasowałoby zaznaczenia w trakcie edycji. Przycisk „Przywróć" wczytuje stan zapisany.
+        val ticked = remember { mutableStateListOf<String>().apply { addAll(state.hiddenMaps) } }
         val shown = HiddenMaps.filterCandidates(all, filter)
 
         Text(
-            "Hidden maps stay loaded — the tools and the tuning buttons still use them; they are only left out of the " +
-                "map list. A name without its \"[codeblock …]\" part hides the map in every codeblock and every file.",
-            fontSize = 12.sp,
+            "Ukryte mapy pozostają wczytane — narzędzia i przyciski tuningu nadal z nich korzystają; są tylko " +
+                "pomijane na liście map. Nazwa bez członu „[codeblock …]” ukrywa mapę w każdym bloku kodu " +
+                "i w każdym pliku.",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
             value = filter,
             onValueChange = { filter = it },
             singleLine = true,
-            label = { Text("Filter") },
+            label = { Text("Filtr", style = MaterialTheme.typography.bodySmall) },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
-        Text("${ticked.size} hidden of ${all.size} names", fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-        Divider(Modifier.padding(vertical = 4.dp))
+        KeyValue("Ukrytych nazw", "${ticked.size} / ${all.size}")
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outline),
+        )
         Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             for (name in shown.take(ToolsHiddenRowLimit)) {
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable { if (ticked.contains(name)) ticked.remove(name) else ticked.add(name) }
+                        .heightIn(min = 40.dp)
                         .padding(vertical = 1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -411,25 +492,40 @@ private fun ToolsHiddenMapsCard(state: AppState) {
                         checked = ticked.contains(name),
                         onCheckedChange = { if (it) { if (!ticked.contains(name)) ticked.add(name) } else ticked.remove(name) },
                     )
-                    Text(name, fontSize = 12.sp)
+                    // Nazwa mapy z parsera — zostaje bez tłumaczenia.
+                    Text(name, style = TechStyle, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
             if (shown.size > ToolsHiddenRowLimit)
                 Text(
-                    "… ${shown.size - ToolsHiddenRowLimit} more, narrow the filter",
-                    fontSize = 12.sp,
+                    "… jeszcze ${shown.size - ToolsHiddenRowLimit}, zawęź filtr",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            if (shown.isEmpty()) Text("No name matches the filter.", fontSize = 12.sp)
+            if (shown.isEmpty()) {
+                Text("Żadna nazwa nie pasuje do filtra.", style = MaterialTheme.typography.bodySmall)
+            }
         }
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                val result = HiddenMaps.applyEdit(state.hiddenMaps, ticked)
-                if (result == null) state.toast = "The hidden maps are unchanged."
-                else { state.setHidden(result); state.toast = "${result.size} maps hidden from the map list." }
-            }) { Text("Apply") }
-            OutlinedButton(onClick = { ticked.clear(); ticked.addAll(state.hiddenMaps) }) { Text("Revert") }
-            OutlinedButton(onClick = { ticked.clear() }) { Text("Untick all") }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = {
+                    val result = HiddenMaps.applyEdit(state.hiddenMaps, ticked)
+                    if (result == null) state.toast = "Ukryte mapy bez zmian."
+                    else { state.setHidden(result); state.toast = "Ukrytych map na liście: ${result.size}." }
+                },
+                modifier = Modifier.heightIn(min = 40.dp),
+            ) { Text("Zastosuj", style = MaterialTheme.typography.labelLarge) }
+            OutlinedButton(
+                onClick = { ticked.clear(); ticked.addAll(state.hiddenMaps) },
+                modifier = Modifier.heightIn(min = 40.dp),
+            ) { Text("Przywróć", style = MaterialTheme.typography.labelLarge) }
+            OutlinedButton(
+                onClick = { ticked.clear() },
+                modifier = Modifier.heightIn(min = 40.dp),
+            ) { Text("Odznacz wszystkie", style = MaterialTheme.typography.labelLarge) }
         }
     }
 }

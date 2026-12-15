@@ -41,10 +41,10 @@ object UsbConnector {
         val app = context.applicationContext
         val manager = app.getSystemService(Context.USB_SERVICE) as UsbManager
         val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(manager)
-        if (drivers.isEmpty()) return "No USB serial adapter found. Plug the KKL cable in with an OTG adapter."
+        if (drivers.isEmpty()) return "Nie znaleziono przejściówki USB-serial. Podłącz kabel KKL przez przejściówkę OTG."
         val device = (drivers.getOrNull(deviceIndex) ?: drivers[0]).device
         if (requestPermission(app, manager, device, permissionTimeoutMs) || manager.hasPermission(device)) return null
-        return "USB permission for the cable was not granted."
+        return "Nie przyznano uprawnienia USB dla kabla."
     }
 
     /**
@@ -62,18 +62,18 @@ object UsbConnector {
         val app = context.applicationContext
         val manager = app.getSystemService(Context.USB_SERVICE) as UsbManager
         val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(manager)
-        if (drivers.isEmpty()) throw java.io.IOException("No USB serial adapter found. Plug the KKL cable in with an OTG adapter.")
+        if (drivers.isEmpty()) throw java.io.IOException("Nie znaleziono przejściówki USB-serial. Podłącz kabel KKL przez przejściówkę OTG.")
         val driver = drivers.getOrNull(deviceIndex)
-            ?: throw java.io.IOException("Adapter ${deviceIndex + 1} is no longer attached; ${drivers.size} found.")
+            ?: throw java.io.IOException("Przejściówka nr ${deviceIndex + 1} nie jest już podłączona; znaleziono ${drivers.size}.")
         val device = driver.device
         // requestPermission is called even when permission was already granted ("always allow for this device"):
         // Android counts a call to it as the prerequisite that lets this app run a connectedDevice foreground
         // service, and without that prerequisite startForeground throws and takes the process down mid-write.
         // With permission in place it returns at once.
         if (!requestPermission(app, manager, device, permissionTimeoutMs) && !manager.hasPermission(device)) {
-            throw java.io.IOException("USB permission for the cable was not granted.")
+            throw java.io.IOException("Nie przyznano uprawnienia USB dla kabla.")
         }
-        val connection = manager.openDevice(device) ?: throw java.io.IOException("Could not open the USB device.")
+        val connection = manager.openDevice(device) ?: throw java.io.IOException("Nie udało się otworzyć urządzenia USB.")
         val port = driver.ports[0]
         val name = (device.productName ?: "USB serial") + " [" + driver.javaClass.simpleName + "]"
         return try {

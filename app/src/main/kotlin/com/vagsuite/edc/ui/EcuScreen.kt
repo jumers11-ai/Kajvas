@@ -21,12 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -41,13 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.vagsuite.edc.AppState
 import com.vagsuite.edc.FlashPrompt
@@ -114,12 +107,12 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
     val variants = listOf(
         Edc15FlashVM.Variant.P, Edc15FlashVM.Variant.V, Edc15FlashVM.Variant.VM, Edc15FlashVM.Variant.Auto,
     )
-    val variantNames = listOf("EDC15P", "EDC15V", "EDC15VM", "Auto (try P, V, VM)")
+    val variantNames = listOf("EDC15P", "EDC15V", "EDC15VM", "Auto (próbuj P, V, VM)")
     val speeds = listOf(
         Edc15FlashVM.FlashSpeed.Low, Edc15FlashVM.FlashSpeed.Medium,
         Edc15FlashVM.FlashSpeed.High, Edc15FlashVM.FlashSpeed.Turbo,
     )
-    val speedNames = listOf("low (10400)", "medium (38400)", "high (124800)", "turbo (250000)")
+    val speedNames = listOf("niska (10400)", "średnia (38400)", "wysoka (124800)", "turbo (250000)")
 
     var refreshTick by remember { mutableStateOf(0) }
     val devices = remember(refreshTick) {
@@ -193,11 +186,11 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
             j.stopRequested.set(true)
             j.dismissPrompt.set(true)
             j.lines.add(
-                "No answer to \"$title\" within $EcuPromptTimeoutMinutes minutes: stopped before anything " +
-                    "was written to the ECU."
+                "Brak odpowiedzi na „$title” w ciągu $EcuPromptTimeoutMinutes minut: zatrzymano, zanim " +
+                    "cokolwiek zostało zapisane do sterownika."
             )
             throw java.io.InterruptedIOException(
-                "No answer to \"$title\" — stopped before anything was written to the ECU."
+                "Brak odpowiedzi na „$title” — zatrzymano, zanim cokolwiek zostało zapisane do sterownika."
             )
         }
         return answer
@@ -242,9 +235,9 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                 // releases the 6-hour wake lock, since the finally below is not entered on this path.
                 KeepAliveService.stop(context)
                 throw java.io.IOException(
-                    "The foreground service that keeps this job alive did not start ($problem). Nothing was " +
-                        "sent to the ECU: without it Android may kill the app in the middle of a write. " +
-                        "Allow notifications for VAGEDCSuite+ and try again."
+                    "Usługa pierwszoplanowa, która podtrzymuje to zadanie, nie wystartowała ($problem). Do " +
+                        "sterownika nie wysłano niczego: bez niej Android może zamknąć aplikację w środku " +
+                        "zapisu. Zezwól aplikacji VAG Anything Tool na powiadomienia i spróbuj ponownie."
                 )
             }
             try {
@@ -281,25 +274,25 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
             j.correctedImage.set(null)
             j.correctedWritten = false
         }
-        j.status = if (isWrite) "$label in progress: do not unplug the cable or turn the ignition off."
-        else "$label in progress…"
+        j.status = if (isWrite) "$label w toku: nie odłączaj kabla i nie wyłączaj zapłonu."
+        else "$label w toku…"
         j.statusKind = if (isWrite) FlashStatus.Warn else FlashStatus.Normal
         state.logLine(label)
     }
 
     fun startRead() {
         val name = suggestEcuReadName()
-        state.runJob("Reading the ECU flash…") {
-            beginJob("Read", isWrite = false)
+        state.runJob("Odczyt pamięci sterownika…") {
+            beginJob("Odczyt", isWrite = false)
             try {
-                val bytes = withCable("Reading the ECU flash — do not unplug anything") { tester ->
+                val bytes = withCable("Odczyt pamięci sterownika — nie odłączaj niczego") { tester ->
                     tester.DumpEdc15Flash(
                         variant = variants[j.variantIndex],
                         filename = name,
                         onChecksumWarning = { message ->
                             // Informational only (see DumpEdc15Flash's KDoc): the read already finished,
                             // so show it but never block the session or retry by ourselves.
-                            warnOnUi("The read may be corrupted", message)
+                            warnOnUi("Odczyt może być uszkodzony", message)
                         },
                         isStopRequested = { j.stopRequested.get() },
                         flashSpeed = speeds[j.speedIndex],
@@ -322,12 +315,13 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                 j.dumpBosch = ident.first
                 j.dumpSoftware = ident.second
                 j.percent = 100
-                j.status = "Read done: ${bytes.size} bytes. Save it before anything else."
+                j.status = "Odczyt zakończony: ${bytes.size} bajtów. Zapisz go do pliku, zanim zrobisz cokolwiek innego."
                 j.statusKind = FlashStatus.Ok
-                j.ignitionJob = "Read"
+                j.ignitionJob = "Odczyt"
                 j.ignitionStep = 1
             } catch (e: Exception) {
-                j.status = "Read failed: see the log (tick Verbose and retry for the full trace)."
+                j.status = "Odczyt nieudany: zajrzyj do logu (zaznacz „Szczegółowy log” i powtórz, żeby " +
+                    "zobaczyć pełny ślad)."
                 j.statusKind = FlashStatus.Fail
                 throw e
             } finally {
@@ -338,17 +332,17 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
     }
 
     fun startWrite(image: ByteArray, name: String) {
-        state.runJob("Writing the ECU flash…") {
-            beginJob("Write", isWrite = true)
+        state.runJob("Zapis pamięci sterownika…") {
+            beginJob("Zapis", isWrite = true)
             try {
-                withCable("Writing the ECU flash — do not unplug anything") { tester ->
+                withCable("Zapis pamięci sterownika — nie odłączaj niczego") { tester ->
                     tester.LoadEdc15Flash(
                         variant = variants[j.variantIndex],
                         image = image,
                         confirmChecksumCorrection = { message ->
                             // The two choices the core itself offers, and nothing else: correct the
                             // checksums, or write the file exactly as it is. Never answered for the user.
-                            askOnUi("Checksums do not match", message, "Correct and write", "Write as-is")
+                            askOnUi("Sumy kontrolne się nie zgadzają", message, "Popraw i zapisz", "Zapisz bez zmian")
                         },
                         isStopRequested = { j.stopRequested.get() },
                         forceFullWrite = j.forceFullWrite,
@@ -361,11 +355,12 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                         allowUnverifiedChecksum = false,
                         confirmWriteUnverified = {
                             askOnUi(
-                                "This file cannot be verified",
-                                "The checksum layout of $name is not one this app recognizes, so it can be " +
-                                    "neither checked nor corrected and might not be a valid EDC15 flash image " +
-                                    "at all.\n\nWrite it to the ECU anyway?",
-                                "Write unverified", "Cancel",
+                                "Tego pliku nie da się sprawdzić",
+                                "Układ sum kontrolnych pliku $name nie jest układem, który ta aplikacja " +
+                                    "rozpoznaje, więc nie da się go ani sprawdzić, ani poprawić — ten plik może " +
+                                    "w ogóle nie być prawidłowym wsadem EDC15.\n\nMimo to zapisać go do " +
+                                    "sterownika?",
+                                "Zapisz niesprawdzony", "Anuluj",
                             )
                         },
                         keyVariant = variants[j.variantIndex],
@@ -375,19 +370,20 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     )
                 }
                 j.percent = 100
-                j.status = "Write done."
+                j.status = "Zapis zakończony."
                 j.statusKind = FlashStatus.Ok
                 j.writeIncomplete = false
                 if (j.correctedBytes != null || j.correctedImage.get() != null) j.correctedWritten = true
-                j.ignitionJob = "Write"
+                j.ignitionJob = "Zapis"
                 j.ignitionStep = 1
             } catch (e: Exception) {
                 if (j.pastPointOfNoReturn) {
                     // Erasing had begun, so what is in the ECU now is neither the old image nor the new one.
                     j.writeIncomplete = true
-                    j.status = "Write failed after the erase began: the ECU flash is incomplete."
+                    j.status = "Zapis nie powiódł się po rozpoczęciu kasowania: pamięć sterownika jest niekompletna."
                 } else {
-                    j.status = "Write failed: see the log (tick Verbose and retry for the full trace)."
+                    j.status = "Zapis nieudany: zajrzyj do logu (zaznacz „Szczegółowy log” i powtórz, żeby " +
+                        "zobaczyć pełny ślad)."
                 }
                 j.statusKind = FlashStatus.Fail
                 throw e
@@ -401,15 +397,18 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
     fun confirmWrite() {
         val s = session
         if (s == null) {
-            state.toast = "No file is open: open a 512 KB EDC15 image, or read one from the ECU first."
+            state.toast = "Nie jest otwarty żaden plik: otwórz wsad EDC15 o rozmiarze 512 kB albo najpierw " +
+                "odczytaj go ze sterownika."
             return
         }
         if (s.image.size != EcuFlashBytes) {
-            state.toast = "${s.name} is ${s.image.size / 1024} KB; only 512 KB EDC15 flash files can be written."
+            state.toast = "${s.name} ma ${s.image.size / 1024} kB; zapisać można tylko pliki wsadu EDC15 " +
+                "o rozmiarze 512 kB."
             return
         }
         if (!state.pendingDumpSaved && !j.backupAcknowledged) {
-            state.toast = "Read the ECU and save that .bin first, or tick the backup confirmation."
+            state.toast = "Najpierw odczytaj sterownik i zapisz ten plik .bin albo zaznacz potwierdzenie " +
+                "kopii zapasowej."
             return
         }
         // A file from a different ECU is the classic way to brick one, and the parser already knows both
@@ -418,7 +417,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
             j.dumpBosch, j.dumpSoftware, s.info.boschNumber, s.info.softwareNumber,
         )
         if (mismatch != null) {
-            warnOnUi("That file is from another ECU", mismatch)
+            warnOnUi("Ten plik pochodzi z innego sterownika", mismatch)
             return
         }
         // Copy the image now: the confirmation is answered later, and nothing must be able to edit the
@@ -426,14 +425,15 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         val image = s.image.copyOf()
         val name = s.name
         confirmOnUi(
-            "Write the ECU?",
-            "Write $name into the ECU?\n\n" +
-                "- Read the ECU and keep that .bin first, if not done yet.\n" +
-                "- Battery charged or on a charger, ignition on, engine off, lights and fan off.\n" +
-                "- Keep the phone on its charger and do not unplug the OTG adapter or the cable.\n" +
-                "- Do not unplug the cable or turn the ignition off until it is done: an interrupted " +
-                "write needs the ECU opened and put in boot mode to recover.",
-            "Write the ECU", "Cancel",
+            "Zapisać do sterownika?",
+            "Zapisać plik $name do sterownika?\n\n" +
+                "- Najpierw odczytaj sterownik i zachowaj ten plik .bin, jeśli jeszcze tego nie zrobiono.\n" +
+                "- Akumulator naładowany albo podłączony do prostownika, zapłon włączony, silnik zgaszony, " +
+                "światła i dmuchawa wyłączone.\n" +
+                "- Telefon zostaw na ładowarce i nie odłączaj przejściówki USB-OTG ani kabla.\n" +
+                "- Nie odłączaj kabla i nie wyłączaj zapłonu, dopóki zapis się nie skończy: po przerwanym " +
+                "zapisie odzyskanie sterownika wymaga jego otwarcia i wprowadzenia w tryb rozruchowy.",
+            "Zapisz do sterownika", "Anuluj",
         ) { startWrite(image, name) }
     }
 
@@ -447,33 +447,42 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
 
-        SectionCard("Cable") {
+        ScreenHeader(
+            "Sterownik",
+            "Odczyt i zapis pamięci EDC15 przez kabel KKL",
+        ) {
+            // Stan zadania jednym rzutem oka, także gdy treść jest przewinięta poza pasek postępu.
+            StatusPill(ecuStateLabel(j.running, j.isWrite, j.statusKind), statusColor)
+        }
+
+        SectionCard("Kabel") {
             if (devices.isEmpty()) {
                 Text(
-                    "No USB serial adapter attached. Plug the KKL cable in through an OTG adapter, then Refresh.",
-                    fontSize = 13.sp,
+                    "Nie podłączono żadnej przejściówki USB-szeregowej. Podłącz kabel KKL przez przejściówkę " +
+                        "USB-OTG, a potem naciśnij „Odśwież”.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = WarnAmber,
                 )
             } else {
                 devices.forEachIndexed { i, d ->
                     Text(
                         (if (devices.size > 1 && i == j.deviceIndex) "> " else "") + d,
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace,
+                        style = TechStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 if (devices.size > 1) {
                     // More than one adapter: which one is the KKL cable is the user's call, not ours.
-                    EcuChoice("Adapter", devices, j.deviceIndex.coerceIn(0, devices.size - 1), !busy) {
+                    EcuChoice("Przejściówka", devices, j.deviceIndex.coerceIn(0, devices.size - 1), !busy) {
                         j.deviceIndex = it
                     }
                 }
             }
             if (!notifyGranted) {
                 Text(
-                    "Notifications are off, so the ongoing \"K-line session\" notification will not be visible. " +
-                        "The job still runs; allow notifications to be able to see it.",
-                    fontSize = 11.sp,
+                    "Powiadomienia są wyłączone, więc trwające powiadomienie „Sesja K-line” nie będzie widoczne. " +
+                        "Zadanie i tak działa; zezwól na powiadomienia, żeby móc je obserwować.",
+                    style = MaterialTheme.typography.labelSmall,
                     color = WarnAmber,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -482,52 +491,61 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                 enabled = !busy,
                 onClick = { refreshTick += 1 },
                 modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
-            ) { Text("Refresh") }
+            ) { Text("Odśwież", style = MaterialTheme.typography.labelLarge) }
         }
 
-        SectionCard("Options") {
-            EcuChoice("ECU type", variantNames, j.variantIndex, !busy) { j.variantIndex = it }
-            EcuChoice("Link speed", speedNames, j.speedIndex, !busy) { j.speedIndex = it }
+        SectionCard("Opcje") {
+            EcuChoice("Typ sterownika", variantNames, j.variantIndex, !busy) { j.variantIndex = it }
+            EcuChoice("Prędkość łącza", speedNames, j.speedIndex, !busy) { j.speedIndex = it }
             Text(
-                "Link speed of the flash loader. Recovery mode forces the KWP2000 wake-up at 10400 baud for an " +
-                    "ECU stuck in its boot stub; a normal speed already detects recovery by itself.",
-                fontSize = 11.sp,
+                "Prędkość łącza programu ładującego. Tryb awaryjny wymusza wybudzenie KWP2000 przy 10400 bodów " +
+                    "dla sterownika zatrzymanego w swoim programie rozruchowym; przy zwykłej prędkości tryb " +
+                    "awaryjny wykrywany jest sam.",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            EcuToggle("Force full write (whole-chip erase, every chunk)", j.forceFullWrite, !busy) {
+            EcuToggle("Wymuś pełny zapis (kasowanie całej kości, każdy blok)", j.forceFullWrite, !busy) {
                 j.forceFullWrite = it
             }
-            EcuToggle("Force recovery mode (ECU in its boot stub)", j.forceRecovery, !busy) { j.forceRecovery = it }
-            EcuToggle("Verify written sectors", j.verify && !j.forceFullWrite, !busy && !j.forceFullWrite) {
+            EcuToggle(
+                "Wymuś tryb awaryjny (sterownik w programie rozruchowym)",
+                j.forceRecovery,
+                !busy,
+            ) { j.forceRecovery = it }
+            EcuToggle("Sprawdzaj zapisane sektory", j.verify && !j.forceFullWrite, !busy && !j.forceFullWrite) {
                 j.verify = it
             }
             if (j.forceFullWrite) {
                 Text(
-                    "A full write erases the whole chip and writes it back through the whole-chip loader, which " +
-                        "has no verify step — only the per-sector write can verify.",
-                    fontSize = 11.sp,
+                    "Pełny zapis kasuje całą kość i zapisuje ją z powrotem programem ładującym dla całej kości, " +
+                        "który nie ma kroku sprawdzania — sprawdzić potrafi tylko zapis sektor po sektorze.",
+                    style = MaterialTheme.typography.labelSmall,
                     color = WarnAmber,
                 )
             }
-            EcuToggle("Verbose log (every trace line)", j.verboseLog, !busy) { j.verboseLog = it }
+            EcuToggle("Szczegółowy log (każda linia śladu)", j.verboseLog, !busy) { j.verboseLog = it }
         }
 
-        SectionCard("Read / write") {
-            Text(j.status, fontSize = 13.sp, color = statusColor)
-            EcuProgressBar(j.percent, Modifier.padding(top = 8.dp))
+        SectionCard("Odczyt / zapis") {
+            Text(j.status, style = MaterialTheme.typography.bodyMedium, color = statusColor)
+            ProgressBar(
+                j.percent,
+                Modifier.padding(top = 8.dp),
+                color = if (j.percent >= 100) OkGreen else MaterialTheme.colorScheme.primary,
+            )
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${j.percent} %", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Text(ecuElapsedText(j.elapsedMs), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Text("${j.percent} %", style = NumberStyle)
+                Text(ecuElapsedText(j.elapsedMs), style = NumberStyle)
             }
             if (!state.pendingDumpSaved) {
-                EcuToggle("I have a backup of the original image", j.backupAcknowledged, !busy) {
+                EcuToggle("Mam kopię zapasową oryginalnego wsadu", j.backupAcknowledged, !busy) {
                     j.backupAcknowledged = it
                 }
                 Text(
-                    "A write is only offered once this session's read has been saved to a file, or you confirm " +
-                        "that a backup of the ECU's original image exists.",
-                    fontSize = 11.sp,
+                    "Zapis jest dostępny dopiero wtedy, gdy odczyt z tej sesji został zapisany do pliku albo gdy " +
+                        "potwierdzisz, że kopia zapasowa oryginalnego wsadu ze sterownika istnieje.",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -539,12 +557,13 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     enabled = !busy && devices.isNotEmpty(),
                     onClick = { startRead() },
                     modifier = Modifier.heightIn(min = 40.dp),
-                ) { Text("Read ECU…") }
-                Button(
+                ) { Text("Odczytaj sterownik…", style = MaterialTheme.typography.labelLarge) }
+                // Zapis do sterownika jest jedyną akcją w aplikacji, która może zniszczyć sterownik —
+                // ma własny, czerwony przycisk, żeby nie dało się go pomylić z odczytem.
+                DangerButton(
+                    "Zapisz do sterownika…",
                     enabled = !busy && devices.isNotEmpty(),
-                    onClick = { confirmWrite() },
-                    modifier = Modifier.heightIn(min = 40.dp),
-                ) { Text("Write ECU…") }
+                ) { confirmWrite() }
                 OutlinedButton(
                     enabled = j.running,
                     onClick = {
@@ -552,61 +571,69 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                             // The Windows panel simply refused to stop a write. Here the core's own stop
                             // points are honoured, but the user must first be told what stopping costs.
                             confirmOnUi(
-                                "Stop the write?",
-                                "The write only stops where the loader can stop safely, so it may not stop " +
-                                    "before the next sector is written. Once erasing has begun the flash is " +
-                                    "incomplete and the engine will not start until a write finishes — the ECU " +
-                                    "stays reachable over this same cable, because the loader reconnects in " +
-                                    "recovery mode by itself.\n\nStop anyway?",
-                                "Stop the write", "Keep writing",
+                                "Zatrzymać zapis?",
+                                "Zapis zatrzymuje się tylko tam, gdzie program ładujący może zatrzymać się " +
+                                    "bezpiecznie, więc może nie zatrzymać się przed zapisaniem kolejnego " +
+                                    "sektora. Gdy kasowanie już się zaczęło, pamięć sterownika jest " +
+                                    "niekompletna i silnik nie zapali, dopóki zapis się nie dokończy — " +
+                                    "sterownik pozostaje osiągalny przez ten sam kabel, bo program ładujący " +
+                                    "sam łączy się ponownie w trybie awaryjnym.\n\nMimo to zatrzymać?",
+                                "Zatrzymaj zapis", "Zapisuj dalej",
                             ) {
                                 j.stopRequested.set(true)
-                                state.logLine("Stop requested.")
+                                state.logLine("Zażądano zatrzymania.")
                             }
                         } else {
                             j.stopRequested.set(true)
-                            state.logLine("Stopped.")
-                            j.status = "Stopped."
+                            state.logLine("Zatrzymano.")
+                            j.status = "Zatrzymano."
                             j.statusKind = FlashStatus.Normal
                         }
                     },
                     modifier = Modifier.heightIn(min = 40.dp),
-                ) { Text("Stop") }
+                ) { Text("Zatrzymaj", style = MaterialTheme.typography.labelLarge) }
             }
             Text(
-                "The screen keeps a foreground notification and a wake lock for the whole session. Do not unplug " +
-                    "the cable, the OTG adapter or the charger, and do not turn the ignition off while a job runs.",
-                fontSize = 11.sp,
+                "Ten ekran trzyma powiadomienie pierwszoplanowe i blokadę uśpienia przez całą sesję. Nie " +
+                    "odłączaj kabla, przejściówki USB-OTG ani ładowarki i nie wyłączaj zapłonu, dopóki zadanie " +
+                    "trwa.",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 10.dp),
             )
         }
 
         if (j.writeIncomplete) {
-            SectionCard("The ECU flash is incomplete") {
+            // Najważniejszy komunikat w całej aplikacji: dopóki tu stoi, w sterowniku nie ma kompletnego wsadu.
+            SectionCard(
+                "Pamięć sterownika jest niekompletna",
+                accent = FailRed,
+                trailing = { StatusPill("Niekompletny", FailRed) },
+            ) {
                 Text(
-                    "The write failed after the erase had begun, so what is in the ECU now is neither the old " +
-                        "image nor the new one and the engine will not start.\n\n" +
-                        "Leave the ignition on and the cable plugged in, and run the write again: the loader " +
-                        "detects an ECU sitting in its boot stub and reconnects in recovery mode by itself. " +
-                        "Do not disconnect the battery.\n\n" +
-                        "This notice stays until a write finishes.",
-                    fontSize = 13.sp,
+                    "Zapis nie powiódł się po rozpoczęciu kasowania, więc w sterowniku nie ma teraz ani starego, " +
+                        "ani nowego wsadu i silnik nie zapali.\n\n" +
+                        "Zostaw włączony zapłon i podłączony kabel, i uruchom zapis ponownie: program ładujący " +
+                        "wykrywa sterownik zatrzymany w swoim programie rozruchowym i sam łączy się ponownie " +
+                        "w trybie awaryjnym. Nie odłączaj akumulatora.\n\n" +
+                        "Ten komunikat pozostanie tutaj, dopóki jakiś zapis się nie powiedzie.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = FailRed,
                 )
             }
         }
 
         state.pendingDump?.let { bytes ->
-            SectionCard("The read image") {
-                KeyValue("Bytes", "${bytes.size} (0x%X)".format(bytes.size))
-                KeyValue("Suggested name", j.dumpName, mono = false)
-                if (j.dumpBosch.isNotBlank()) KeyValue("Bosch number", j.dumpBosch)
-                if (j.dumpSoftware.isNotBlank()) KeyValue("Software number", j.dumpSoftware)
+            SectionCard("Odczytany wsad") {
+                KeyValue("Bajty", "${bytes.size} (0x%X)".format(bytes.size))
+                KeyValue("Proponowana nazwa", j.dumpName, mono = false)
+                if (j.dumpBosch.isNotBlank()) KeyValue("Numer Boscha", j.dumpBosch)
+                if (j.dumpSoftware.isNotBlank()) KeyValue("Numer oprogramowania", j.dumpSoftware)
                 Text(
-                    if (state.pendingDumpSaved) "Saved to a file."
-                    else "Save it to a file before you change anything: it is the only copy of what was in the ECU.",
-                    fontSize = 12.sp,
+                    if (state.pendingDumpSaved) "Zapisano do pliku."
+                    else "Zapisz go do pliku, zanim cokolwiek zmienisz: to jedyna kopia tego, co było " +
+                        "w sterowniku.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = if (state.pendingDumpSaved) OkGreen else WarnAmber,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -618,24 +645,25 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                         enabled = !busy,
                         onClick = { onSaveDump(bytes, j.dumpName) },
                         modifier = Modifier.heightIn(min = 40.dp),
-                    ) { Text("Save as…") }
+                    ) { Text("Zapisz jako…", style = MaterialTheme.typography.labelLarge) }
                     OutlinedButton(
                         enabled = !busy,
                         onClick = { state.adoptImage(bytes.copyOf(), j.dumpName) },
                         modifier = Modifier.heightIn(min = 40.dp),
-                    ) { Text("Open in the editor") }
+                    ) { Text("Otwórz w edytorze", style = MaterialTheme.typography.labelLarge) }
                 }
             }
         }
 
         j.correctedBytes?.let { bytes ->
-            SectionCard("Corrected image") {
+            SectionCard("Poprawiony wsad") {
                 Text(
-                    if (j.correctedWritten) "The checksums were corrected before the write: this is the image " +
-                        "that was written to the ECU. The open file on disk is unchanged."
-                    else "The checksums were corrected: this is the image the write uses, not the open file. " +
-                        "The open file on disk is unchanged.",
-                    fontSize = 12.sp,
+                    if (j.correctedWritten) "Sumy kontrolne poprawiono przed zapisem: to jest ten wsad, który " +
+                        "został zapisany do sterownika. Otwarty plik na dysku pozostaje bez zmian."
+                    else "Sumy kontrolne poprawiono: to jest wsad, którego użyje zapis, a nie otwarty plik. " +
+                        "Otwarty plik na dysku pozostaje bez zmian.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 FlowRow(
                     Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -645,50 +673,57 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                         enabled = !busy,
                         onClick = { onSaveDump(bytes, suggestEcuCorrectedName()) },
                         modifier = Modifier.heightIn(min = 40.dp),
-                    ) { Text("Save as…") }
+                    ) { Text("Zapisz jako…", style = MaterialTheme.typography.labelLarge) }
                     OutlinedButton(
                         enabled = !busy,
                         onClick = { state.adoptImage(bytes.copyOf(), suggestEcuCorrectedName()) },
                         modifier = Modifier.heightIn(min = 40.dp),
-                    ) { Text("Open in the editor") }
+                    ) { Text("Otwórz w edytorze", style = MaterialTheme.typography.labelLarge) }
                 }
             }
         }
 
         if (j.ignitionStep > 0) {
-            SectionCard("Ignition") {
+            SectionCard("Zapłon") {
                 when (j.ignitionStep) {
                     1 -> {
-                        Text("${j.ignitionJob} done: turn the ignition OFF", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Leave the cable plugged in. Tap the button once the ignition is off.",
-                            fontSize = 12.sp,
+                            "${j.ignitionJob} zakończony: WYŁĄCZ zapłon",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            "Zostaw podłączony kabel. Naciśnij przycisk, gdy zapłon będzie wyłączony.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(
                             onClick = { j.ignitionStep = 2 },
                             modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
-                        ) { Text("Ignition is OFF") }
+                        ) { Text("Zapłon jest WYŁĄCZONY", style = MaterialTheme.typography.labelLarge) }
                     }
                     2 -> {
-                        Text("Keep the ignition OFF", fontWeight = FontWeight.SemiBold)
-                        Text("Keep the ignition off: $ignitionLeft s.", fontSize = 12.sp)
-                        EcuProgressBar(
+                        Text("Trzymaj zapłon WYŁĄCZONY", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Trzymaj zapłon wyłączony: $ignitionLeft s.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        ProgressBar(
                             (EcuIgnitionOffSeconds - ignitionLeft) * 100 / EcuIgnitionOffSeconds,
                             Modifier.padding(top = 8.dp),
                         )
                     }
                     else -> {
-                        Text("Turn the ignition back ON", fontWeight = FontWeight.SemiBold)
+                        Text("WŁĄCZ zapłon z powrotem", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Then tap the button: the ECU starts again from a clean power-up.",
-                            fontSize = 12.sp,
+                            "Potem naciśnij przycisk: sterownik startuje od nowa z czystego załączenia zasilania.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(
                             onClick = { j.ignitionStep = 0 },
                             modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
-                        ) { Text("Ignition is ON") }
+                        ) { Text("Zapłon jest WŁĄCZONY", style = MaterialTheme.typography.labelLarge) }
                     }
                 }
             }
@@ -703,30 +738,39 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                 items(state.log) { l ->
                     Text(
                         l.text,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        style = TechStyle,
                         color = if (l.error) FailRed else MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
-            Divider(color = Color(0x14FFFFFF))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outline),
+            )
             OutlinedButton(
                 onClick = { state.clearLog() },
                 modifier = Modifier.padding(top = 8.dp).heightIn(min = 40.dp),
-            ) { Text("Clear") }
+            ) { Text("Wyczyść", style = MaterialTheme.typography.labelLarge) }
         }
     }
 
     j.prompt?.let { p ->
+        // Celowo nie ConfirmDialog: tam dotknięcie poza oknem zawsze wywołuje onDismiss, a tutaj pytanie
+        // z dwiema odpowiedziami nie może zostać odpowiedziane przypadkowym dotknięciem tła.
         AlertDialog(
             onDismissRequest = {
                 // A question with two answers is never answered by tapping outside it; an informational
                 // warning has nothing to answer, so it can be dismissed that way.
                 if (p.dismissLabel == null) j.prompt = null
             },
-            title = { Text(p.title) },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(p.title, style = MaterialTheme.typography.titleMedium) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) { Text(p.message, fontSize = 14.sp) }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(p.message, style = MaterialTheme.typography.bodyMedium)
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -735,6 +779,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                 }) {
                     Text(
                         p.confirmLabel,
+                        style = MaterialTheme.typography.labelLarge,
                         color = if (p.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -744,7 +789,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     TextButton(onClick = {
                         j.prompt = null
                         p.onAnswer(false)
-                    }) { Text(label) }
+                    }) { Text(label, style = MaterialTheme.typography.labelLarge) }
                 }
             },
         )
@@ -753,22 +798,37 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
 
 // ---------------------------------------------------------------- small pieces
 
+/** Krótka nazwa stanu zadania na plakietkę w nagłówku. */
+private fun ecuStateLabel(running: Boolean, isWrite: Boolean, kind: FlashStatus): String = when {
+    running && isWrite -> "Zapis"
+    running -> "Odczyt"
+    kind == FlashStatus.Ok -> "Gotowe"
+    kind == FlashStatus.Fail -> "Błąd"
+    kind == FlashStatus.Warn -> "Uwaga"
+    else -> "Bezczynny"
+}
+
 /** A labelled drop-down; a plain button plus a menu, because the screen must work at 360 dp. */
 @Composable
 private fun EcuChoice(label: String, options: List<String>, selected: Int, enabled: Boolean, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(96.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(110.dp),
+        )
         Box {
             OutlinedButton(
                 enabled = enabled,
                 onClick = { open = true },
                 modifier = Modifier.heightIn(min = 40.dp),
-            ) { Text(options.getOrElse(selected) { "-" }, fontSize = 13.sp) }
+            ) { Text(options.getOrElse(selected) { "-" }, style = MaterialTheme.typography.bodyMedium) }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 options.forEachIndexed { i, name ->
                     DropdownMenuItem(
-                        text = { Text(name) },
+                        text = { Text(name, style = MaterialTheme.typography.bodyMedium) },
                         onClick = {
                             open = false
                             onPick(i)
@@ -786,32 +846,9 @@ private fun EcuToggle(label: String, checked: Boolean, enabled: Boolean, onChang
         Checkbox(checked = checked, enabled = enabled, onCheckedChange = onChange)
         Text(
             label,
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-/** The flat progress bar of the Windows panel (C# FlatProgress): green once it reaches 100 %. */
-@Composable
-private fun EcuProgressBar(percent: Int, modifier: Modifier = Modifier) {
-    val p = percent.coerceIn(0, 100)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(10.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(Color(0x22FFFFFF)),
-    ) {
-        if (p > 0) {
-            Box(
-                Modifier
-                    .fillMaxWidth(p / 100f)
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (p >= 100) OkGreen else MaterialTheme.colorScheme.primary),
-            )
-        }
     }
 }
 
@@ -833,6 +870,8 @@ private fun ecuPercentOf(trimmed: String): Int {
  * `WritePerSectorToRunningLoader`'s "Writing N of M sector(s) (...)..." (per-sector). Both are stage lines
  * that `QuietLog` passes through; the per-sector "Erasing sector at ..." trace is filtered out, so it cannot
  * be used for this.
+ *
+ * Te wzorce dotyczą linii generowanych przez rdzeń (po angielsku) — nie wolno ich tłumaczyć.
  */
 private fun ecuIsPointOfNoReturn(line: String): Boolean =
     // contains, not startsWith: CallbackLog buffers unterminated Write() fragments, so a stage line can arrive
@@ -840,12 +879,20 @@ private fun ecuIsPointOfNoReturn(line: String): Boolean =
     // warning at the one moment it matters.
     line.contains("Erasing...") || (line.contains("Writing ") && line.contains(" sector(s)"))
 
-/** The red set of C# frmEcuFlash.ColorOf: lines that report a failure rather than progress. */
+/**
+ * The red set of C# frmEcuFlash.ColorOf: lines that report a failure rather than progress.
+ *
+ * Dopasowuje angielskie linie rdzenia — wzorce zostają po angielsku.
+ */
 private fun ecuLineIsFailure(line: String): Boolean {
     val l = line.lowercase()
-    if (l.contains("retrying") || l.contains("trying next")) return false
+    if (l.contains("retrying") || l.contains("trying next") || l.contains("ponawiam")) return false
+    // Angielskie słowa pochodzą z dziennika rdzenia (jego komunikatów nie tłumaczymy, bo po nich rozpoznawane są
+    // etapy zapisu), polskie — z linii dokładanych przez interfejs.
     return l.startsWith("caught:") || l.contains("fail") || l.contains("error") || l.contains("unable") ||
-        l.contains("did not") || l.contains("mismatch") || l.contains("refus")
+        l.contains("did not") || l.contains("mismatch") || l.contains("refus") ||
+        l.contains("nie udało") || l.contains("błąd") || l.contains("nie powiod") ||
+        l.contains("przekroczony") || l.contains("brak odpowiedzi") || l.contains("nie przyznano")
 }
 
 /**
@@ -859,10 +906,11 @@ private fun ecuIdentMismatch(
     val softwareClash = dumpSoftware.isNotBlank() && fileSoftware.isNotBlank() &&
         dumpSoftware.trim() != fileSoftware.trim()
     if (!boschClash && !softwareClash) return null
-    return "The ECU read in this session is Bosch ${dumpBosch.ifBlank { "?" }}, software " +
-        "${dumpSoftware.ifBlank { "?" }}, but the open file is Bosch ${fileBosch.ifBlank { "?" }}, software " +
-        "${fileSoftware.ifBlank { "?" }}.\n\nThat is not the same ECU, so this file is not written. Open the " +
-        "file that belongs to this ECU, or read it again if you believe the numbers are wrong."
+    return "Sterownik odczytany w tej sesji to Bosch ${dumpBosch.ifBlank { "?" }}, oprogramowanie " +
+        "${dumpSoftware.ifBlank { "?" }}, a otwarty plik to Bosch ${fileBosch.ifBlank { "?" }}, oprogramowanie " +
+        "${fileSoftware.ifBlank { "?" }}.\n\nTo nie jest ten sam sterownik, więc ten plik nie zostanie " +
+        "zapisany. Otwórz plik, który należy do tego sterownika, albo odczytaj go ponownie, jeśli uważasz, " +
+        "że numery są błędne."
 }
 
 /** Below Android 13 nothing is asked for; from 13 the ongoing notification needs the runtime permission. */

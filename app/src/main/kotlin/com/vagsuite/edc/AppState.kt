@@ -234,13 +234,14 @@ class AppState(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- opening and saving
     fun openFile(uri: Uri, displayName: String) {
         viewModelScope.launch {
-            busy = "Reading $displayName…"
+            busy = "Wczytywanie $displayName…"
             try {
                 val bytes = withContext(Dispatchers.IO) {
                     getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } ?: throw java.io.IOException("Could not read the file.")
+                } ?: throw java.io.IOException("Nie udało się odczytać pliku.")
                 if (bytes.size != 0x80000) {
-                    toast = "This is a ${bytes.size} byte file. Only 512 KB (0x80000) EDC15P images are supported."
+                    toast = "Ten plik ma ${bytes.size} bajtów. Obsługiwane są tylko wsady EDC15P o rozmiarze " +
+                        "512 KB (0x80000)."
                     if (bytes.size < 0x1000) { busy = null; return@launch }
                 }
                 val s = withContext(Dispatchers.Default) { FileSession(displayName, bytes) }
@@ -249,10 +250,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 revision = s.revision
                 val blocks = s.parse.codeBlocks
                 setTuningCodeBlock(TuningCodeBlocks.forFile(blocks, null, tuningCodeBlock))
-                toast = "${displayName}: ${s.parse.symbols.size} maps, ${blocks.size} code blocks"
+                toast = "$displayName: map ${s.parse.symbols.size}, bloków kodu ${blocks.size}"
                 goRoot(Screen.MapList)
             } catch (e: Exception) {
-                toast = "Open failed: ${e.message}"
+                toast = "Nie udało się otworzyć: ${e.message}"
             } finally {
                 busy = null
             }
@@ -263,7 +264,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
     fun reparse() {
         val s = session ?: return
         viewModelScope.launch {
-            busy = "Re-reading the maps…"
+            busy = "Ponowne wyszukiwanie map…"
             try {
                 withContext(Dispatchers.Default) { s.reparse() }
                 revision = s.revision
@@ -302,18 +303,18 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     fun writeTo(uri: Uri, bytes: ByteArray, what: String) {
         viewModelScope.launch {
-            busy = "Saving $what…"
+            busy = "Zapisywanie — $what…"
             try {
                 withContext(Dispatchers.IO) {
                     getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                        ?: throw java.io.IOException("Could not write the file.")
+                        ?: throw java.io.IOException("Nie udało się zapisać pliku.")
                 }
-                toast = "Saved $what"
+                toast = "Zapisano — $what"
                 // Identity, not content: the ECU screen hands its dump array straight through, so this is
                 // proof that THAT read is now on storage and a write no longer risks the only copy.
                 if (bytes === pendingDump) savedDump = bytes
             } catch (e: Exception) {
-                toast = "Save failed: ${e.message}"
+                toast = "Zapis się nie udał: ${e.message}"
             } finally {
                 busy = null
             }
@@ -406,7 +407,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
     /** Opens an image already in memory (an ECU read) as the working file. */
     fun adoptImage(bytes: ByteArray, name: String) {
         viewModelScope.launch {
-            busy = "Reading the maps…"
+            busy = "Wyszukiwanie map…"
             try {
                 val s = withContext(Dispatchers.Default) { FileSession(name, bytes) }
                 session = s
@@ -415,7 +416,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 setTuningCodeBlock(TuningCodeBlocks.forFile(s.parse.codeBlocks, null, tuningCodeBlock))
                 goRoot(Screen.MapList)
             } catch (e: Exception) {
-                toast = "Could not parse the image: ${e.message}"
+                toast = "Nie udało się odczytać wsadu: ${e.message}"
             } finally {
                 busy = null
             }

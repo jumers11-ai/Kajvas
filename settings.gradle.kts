@@ -13,5 +13,5 @@ dependencyResolutionManagement {
         maven("https://jitpack.io") // usb-serial-for-android
     }
 }
-rootProject.name = "VAGEDCSuitePlusAndroid"
+rootProject.name = "VagAnythingTool"
 include(":core", ":app")
