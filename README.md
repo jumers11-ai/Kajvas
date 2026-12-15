@@ -33,10 +33,10 @@ Treat the first read as an experiment, on an ECU you can afford to lose, and do 
 |---|---|
 | **File** | Open a 512 KB EDC15P `.bin`, see the Bosch / part / software numbers and the detected maps and code blocks, verify and correct checksums, apply or remove the **fast-diag patch** and the **hot-start fix**, save as a new file, undo/redo. |
 | **Maps** | Every detected map grouped by category, with search, a code-block filter, hidden maps, and the Tuning shortcuts of the Windows ribbon (driver wish, SVRL, PID boost maps, BIP, switches). |
-| **Map editor** | The table with the original's heat colouring, axis headers with real units, cell selection by tap and drag, `+/−`, `×%`, set, smooth (linear and proportional), zero/max, hex / decimal / converted views, per-map undo, and **live map trace**: while a live session runs, the cell the engine is in right now is ringed and the recent path shaded. |
+| **Map editor** | The table with the original's heat colouring, axis headers with real units, cell selection by long-press and drag, `+/−`, `×%`, set, smooth (linear and proportional), zero/max, hex / decimal / converted views, per-map undo, and **map trace** in two forms: *live* — while a session runs, the cell the engine is in right now is ringed and the recent path shaded — and *from a log*, where a recorded VCDS drive is drawn over the map, every cell it ever reached tinted, with a time cursor you scrub from the log viewer. |
 | **Live** | Connects to **controller 01 — Engine** over the KKL cable and shows its identification. Measuring blocks are picked from a list that carries each group's channel names (and any group can be added by number), then read in turn — standard KW1281 groups and the **fast group 96** of a patched ECU. Parameters are ticked individually from a list showing the live value and min/max, the ticked ones are charted, and the run records a **VCDS-style CSV** you save as a file, with markers. |
 | **ECU** | Read the full 512 KB flash and write an image back over KWP2000 with the RAM loader, with variant and speed options, per-sector or full writes, verification and recovery mode. |
-| **Tools** | Hex viewer/editor, VCDS log viewer, EOI calculator, injector-duration extrapolation, VIN decoder, hidden-map editor. |
+| **Tools** | Hex viewer/editor, VCDS log viewer (chart, per-channel stats, a time cursor and the map-trace controls), EOI calculator, injector-duration extrapolation, VIN decoder, hidden-map editor. |
 
 ## Hardware
 

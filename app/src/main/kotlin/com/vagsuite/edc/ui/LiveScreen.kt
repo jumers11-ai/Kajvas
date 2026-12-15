@@ -279,6 +279,14 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                             val name = "VCDS-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + ".csv"
                             onSaveCsv(rec.toByteArray(), name)
                         }) { Text("Save CSV…") }
+                        OutlinedButton(onClick = {
+                            // Hand the recording to the log viewer rather than publishing it here: the viewer is
+                            // the single place that publishes to LogTrace, and from there it lands on any map
+                            // whose axes match the log's channels.
+                            val name = "live-" + SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())
+                            LogViewerInbox.deliver(String(rec.toByteArray(), Charsets.UTF_8), name)
+                            state.goRoot(Screen.LogViewer)
+                        }) { Text("Trace on a map") }
                         OutlinedButton(onClick = { state.liveRecording = null }) { Text("Discard") }
                     }
                 }

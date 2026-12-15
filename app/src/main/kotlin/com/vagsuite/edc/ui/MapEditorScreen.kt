@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import vagsuite.map.CellSelection
 import vagsuite.map.MapEditSession
 import vagsuite.map.MapOps
 import vagsuite.map.MapTable
+import vagsuite.map.LogTrace
 import vagsuite.map.MapTrace
 import vagsuite.map.ToolbarOp
 import vagsuite.map.TracePoint
@@ -99,6 +101,14 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
     var opsVersion by remember { mutableStateOf(0) }     // bumped after each edit so the grid redraws
     var dialog by remember { mutableStateOf<EditDialog?>(null) }
     var traceOn by remember { mutableStateOf(true) }
+    var logTraceOn by remember { mutableStateOf(true) }
+    // Bumped by LogTrace whenever the log viewer publishes a log, a cursor or a window, so the path redraws.
+    var logTraceVersion by remember { mutableStateOf(0) }
+    DisposableEffect(Unit) {
+        val l: () -> Unit = { logTraceVersion++ }
+        LogTrace.addChangedListener(l)
+        onDispose { LogTrace.removeChangedListener(l) }
+    }
 
     val selection: CellSelection = remember(anchor, focus, opsVersion) {
         val a = anchor
@@ -115,6 +125,21 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
     // Reading `generation` is what subscribes this screen to the live run: it is bumped for every group read,
     // and without it the ringed cell and the trail would freeze until something else recomposed the editor.
     val liveGeneration = LiveBus.generation
+    // The recorded logs the log viewer published, placed on THIS map. Rebuilt only when the log, the cursor or
+    // the image changes: it is the same work the Windows map viewer did on every repaint, over a log already in
+    // memory.
+    val logFrames = remember(logTraceVersion, trace, logTraceOn, state.revision) {
+        if (!logTraceOn || !LogTrace.enabled) emptyList()
+        else runCatching { trace.traceAll() }.getOrDefault(emptyList())
+    }
+    // Which cells the log ever reached, as row*1024+col keys, so the grid can shade them without a list scan.
+    val logPathCells = remember(logFrames) {
+        val set = HashSet<Long>()
+        for (f in logFrames) for (p in f.path) set.add(p.nearestRow.toLong() * 1024L + p.nearestCol)
+        set
+    }
+    val logCursor = remember(logFrames) { logFrames.firstNotNullOfOrNull { it.cursor } }
+
     // tracePointFor appends to the trail, so it must not run during composition: otherwise every unrelated
     // recomposition (a view-type chip, a cell tap, a toolbar press) would add another trail point and the shaded
     // path would be made of taps rather than of samples.
@@ -154,6 +179,20 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 fontFamily = FontFamily.Monospace,
                 color = Color(0xFF8AA4B8),
             )
+            if (logFrames.isNotEmpty()) {
+                val f = logFrames.first()
+                val xc = f.xChannel
+                val yc = f.yChannel
+                Text(
+                    if (xc == null || yc == null)
+                        "log: no channel matches this map's axes (" +
+                            table.xAxisName.ifBlank { "x" } + " / " + table.yAxisName.ifBlank { "y" } + ")"
+                    else "log: ${xc.name} / ${yc.name}   ${logPathCells.size} of ${table.rows * table.columns} cells used" +
+                        (f.label?.let { "   $it" } ?: ""),
+                    fontSize = 11.sp,
+                    color = if (xc == null || yc == null) WarnAmber else Color(0xFF9AD0F5),
+                )
+            }
             val lp = livePoint
             if (lp != null) {
                 Text(
@@ -175,6 +214,9 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 viewType = viewType,
                 version = opsVersion,
                 selection = selection,
+                logPathCells = logPathCells,
+                logCursorRow = logCursor?.nearestRow ?: -1,
+                logCursorCol = logCursor?.nearestCol ?: -1,
                 traceRow = livePoint?.nearestRow ?: -1,
                 traceCol = livePoint?.nearestCol ?: -1,
                 trailCells = if (livePoint != null) trace.trail().map { it.nearestRow to it.nearestCol } else emptyList(),
@@ -215,7 +257,14 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                     )
                 }
                 if (trace.isAvailable) {
-                    FilterChip(selected = traceOn, onClick = { traceOn = !traceOn }, label = { Text("trace", fontSize = 11.sp) })
+                    FilterChip(selected = traceOn, onClick = { traceOn = !traceOn }, label = { Text("live trace", fontSize = 11.sp) })
+                    if (LogTrace.logs.isNotEmpty()) {
+                        FilterChip(
+                            selected = logTraceOn,
+                            onClick = { logTraceOn = !logTraceOn },
+                            label = { Text("log trace", fontSize = 11.sp) },
+                        )
+                    }
                 }
                 AssistChip(onClick = { if (edit.undo()) opsVersion++ }, label = { Text("undo", fontSize = 11.sp) })
                 AssistChip(onClick = { if (edit.redo()) opsVersion++ }, label = { Text("redo", fontSize = 11.sp) })
@@ -307,6 +356,9 @@ private fun MapGrid(
     viewType: ViewType,
     version: Int,
     selection: CellSelection,
+    logPathCells: Set<Long>,
+    logCursorRow: Int,
+    logCursorCol: Int,
     traceRow: Int,
     traceCol: Int,
     trailCells: List<Pair<Int, Int>>,
@@ -409,13 +461,19 @@ private fun MapGrid(
                                 val isSel = selected.contains(r to c)
                                 val isTrace = r == traceRow && c == traceCol
                                 val inTrail = trail.contains(r to c)
+                                val onLogPath = logPathCells.contains(r.toLong() * 1024L + c)
+                                val isLogCursor = r == logCursorRow && c == logCursorCol
                                 Box(
                                     Modifier
                                         .size(cellW, cellH)
                                         .background(base)
+                                        // A cell the recorded log reached is tinted, so the area the engine
+                                        // actually uses stands out from the rest of the map at a glance.
+                                        .then(if (onLogPath) Modifier.background(Color(0x3329B6F6)) else Modifier)
                                         .then(
                                             when {
                                                 isTrace -> Modifier.border(2.dp, Color.White)
+                                                isLogCursor -> Modifier.border(2.dp, Color(0xFF29B6F6))
                                                 isSel -> Modifier.border(2.dp, Color(0xFF4FC3F7))
                                                 inTrail -> Modifier.border(1.dp, Color(0x88FFFFFF))
                                                 else -> Modifier.border(1.dp, Color(0x22000000))

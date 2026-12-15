@@ -15,17 +15,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,11 +43,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vagsuite.edc.AppState
+import com.vagsuite.edc.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import vagsuite.logs.LogChannel
 import vagsuite.logs.LogFile
 import vagsuite.logs.VcdsLogReader
+import vagsuite.logs.asTraceLog
+import vagsuite.logs.channelNames
+import vagsuite.map.LogTrace
+import vagsuite.model.SymbolHelper
 
 /**
  * Where the activity drops the CSV it read for the log viewer.
@@ -86,7 +97,8 @@ private class LvChannelView(val channel: LogChannel, val color: Color, visible: 
 /**
  * The Android counterpart of frmLogViewer's file side: opens VCDS measuring-block logs (.CSV) and plots the channels,
  * with the channel list (value / unit / min / max / avg over the shown range) that the Windows viewer put left of the
- * graph. Panes, live reading, the dashboard and the map trace of the Windows viewer are not part of this screen.
+ * graph, and publishes the open log to [LogTrace] so every map viewer draws its path (frmLogViewer fed the static
+ * LogTrace; MapViewerEx painted it). Panes, live reading and the dashboard of the Windows viewer are not ported.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -97,6 +109,12 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
     val views = remember { mutableStateListOf<LvChannelView>() }
     // 0 = the whole log, as the Windows viewer's "Fit".
     var window by remember { mutableStateOf(0.0) }
+    // Cursor in LOG time; NaN = no cursor, which is what LogTrace expects when nothing is picked.
+    var cursorT by remember { mutableStateOf(Double.NaN) }
+    var traceOn by remember { mutableStateOf(LogTrace.enabled) }
+    // LogTrace.axisChannel is a plain HashMap, so a change in it is invisible to Compose: bumping this both
+    // recomposes the picker and re-publishes, which is what tells the open map viewers to repaint.
+    var axisRev by remember { mutableStateOf(0) }
 
     // Parsing a log is pure CPU over a whole file, so it never runs on the main thread.
     LaunchedEffect(LogViewerInbox.stamp) {
@@ -117,8 +135,37 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
             log = parsed
             views.clear()
             parsed.Channels.forEachIndexed { i, c -> views.add(LvChannelView(c, chartColor(i), c.Visible)) }
+            cursorT = Double.NaN
         }
     }
+
+    // The visible time window, as the channel statistics below use it; LogTrace takes it as the range to draw.
+    val tEnd = log?.EndTime ?: 0.0
+    val tStart = log?.StartTime ?: 0.0
+    val tFrom = if (window > 0 && tEnd - tStart > window) tEnd - window else tStart
+
+    // LogTrace is global state shared with every open map viewer, so it is only ever written from an effect, never
+    // from the composition. Re-published whenever the window, the cursor or a hand-picked axis changes; emptied only
+    // when the log is really gone (log == null after "Close log"). Walking away to look at a map must NOT drop it —
+    // that is the whole point of publishing, so there is no DisposableEffect here.
+    LaunchedEffect(log, tFrom, tEnd, cursorT, axisRev) {
+        val open = log
+        if (open == null) {
+            // No LogTrace.clear() exists in the core; an empty list is the documented equivalent and stops any
+            // map viewer from painting a path of a log that is no longer open.
+            LogTrace.publish(emptyList(), Double.NaN, 0.0, 0.0)
+            return@LaunchedEffect
+        }
+        // LogTrace times are GRAPH times = log time + LogFile.Offset (MapTrace subtracts the offset again).
+        LogTrace.publish(
+            listOf(open.asTraceLog()),
+            if (cursorT.isNaN()) Double.NaN else cursorT + open.Offset,
+            tFrom + open.Offset,
+            tEnd + open.Offset,
+        )
+    }
+
+    LaunchedEffect(traceOn) { LogTrace.enabled = traceOn }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
 
@@ -177,9 +224,73 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
             }
         }
 
+        SectionCard("Time cursor") {
+            if (tEnd <= tStart) {
+                Text("The log has no time range.", fontSize = 13.sp)
+            } else {
+                val at = if (cursorT.isNaN()) tStart else cursorT
+                Slider(
+                    value = at.toFloat(),
+                    onValueChange = { cursorT = it.toDouble() },
+                    valueRange = tStart.toFloat()..tEnd.toFloat(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (cursorT.isNaN()) "no cursor" else "%.2f s".format(cursorT),
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (!cursorT.isNaN()) TextButton(onClick = { cursorT = Double.NaN }) { Text("Clear cursor") }
+                }
+                if (!cursorT.isNaN()) {
+                    val shown = views.filter { it.visible }
+                    if (shown.isEmpty()) {
+                        Text("No channel is shown.", fontSize = 12.sp)
+                    } else {
+                        for (v in shown) {
+                            KeyValue(v.channel.Name, "${lvFmt(v.channel.valueAt(cursorT))} ${v.channel.Unit}")
+                        }
+                    }
+                }
+                Text(
+                    "Dragging the cursor moves the ring on every map that is traced.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+
+        SectionCard("Map trace") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = traceOn, onCheckedChange = { traceOn = it })
+                Text("  Draw this log on the maps", fontSize = 13.sp)
+            }
+            Text(
+                "A map is traced only when a channel of this log matches its axes: the match is by axis name and " +
+                    "unit (rpm, mg/stroke, mbar, °C, km/h), so a map whose axes name nothing this log recorded stays " +
+                    "untraced. Maps with one axis value need no channel for it.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            OutlinedButton(onClick = { state.go(Screen.MapList) }, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Show on a map")
+            }
+            Text(
+                "The log stays open while you look at a map; it is dropped only by Close log.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        LvAxisPicker(state, current, axisRev) { axisRev++ }
+
         // Min / max / avg are over the shown range, as the Windows viewer's Min / Max / Avg columns.
-        val end = current.EndTime
-        val from = if (window > 0 && end - current.StartTime > window) end - window else current.StartTime
+        val end = tEnd
+        val from = tFrom
         SectionCard(if (window > 0) "Channels (min / max / avg over the last ${window.toInt()} s)" else "Channels (min / max / avg over the whole log)") {
             for (v in views) {
                 val c = v.channel
@@ -221,10 +332,109 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
             TextButton(onClick = {
+                // log = null makes the publishing effect run with an empty list, so no map keeps a stale path.
                 log = null
                 views.clear()
+                cursorT = Double.NaN
                 LogViewerInbox.clear()
             }) { Text("Close log") }
+        }
+    }
+}
+
+/** One map axis of the opened image, as [LogTrace] sees it: its name is the key of `LogTrace.axisChannel`. */
+private class LvAxis(val name: String, val units: String)
+
+/**
+ * The distinct axis names of the opened image's maps.
+ *
+ * MapTable takes the viewer's axis name from `X_axis_descr` / `Y_axis_descr` and upper-cases the units exactly like
+ * this, and asks `LogTrace.channelFor(log, axisName, axisUnits)`; `axisChannel` is keyed by that same name. So a
+ * choice made here reaches the map editor without any convention of our own.
+ */
+private fun lvAxes(symbols: List<SymbolHelper>): List<LvAxis> {
+    val out = ArrayList<LvAxis>()
+    val seen = HashSet<String>()
+    for (s in symbols) {
+        val pairs = listOf(
+            s.X_axis_descr to s.XaxisUnits.uppercase(java.util.Locale.ROOT),
+            s.Y_axis_descr to s.YaxisUnits.uppercase(java.util.Locale.ROOT),
+        )
+        for ((name, units) in pairs) {
+            if (name.isBlank() || !seen.add(name)) continue
+            // An axis the matching cannot classify at all is only matched by shared words; still offer it.
+            out.add(LvAxis(name, units))
+        }
+    }
+    out.sortBy { it.name.lowercase(java.util.Locale.ROOT) }
+    return out
+}
+
+/** Hand-picked channel per map axis (`LogTrace.axisChannel`), as the Windows viewer's axis context menu. */
+@Composable
+private fun LvAxisPicker(state: AppState, log: LogFile, rev: Int, onChanged: () -> Unit) {
+    val session = state.session
+    val axes = remember(session, state.revision) { lvAxes(session?.parse?.symbols ?: emptyList()) }
+    SectionCard("Channel for a map axis") {
+        if (session == null) {
+            Text(
+                "Open an ECU image on the File screen to choose channels for its map axes.",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@SectionCard
+        }
+        if (axes.isEmpty()) {
+            Text("This image has no named map axes.", fontSize = 13.sp)
+            return@SectionCard
+        }
+        Text(
+            "Automatic is the name-and-unit match; pick a channel to override it for every map with that axis, " +
+                "or (none) to leave the axis unmatched.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        for (a in axes) key(a.name) { LvAxisRow(log, a, rev, onChanged) }
+    }
+}
+
+@Composable
+private fun LvAxisRow(log: LogFile, axis: LvAxis, rev: Int, onChanged: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val chosen = remember(rev, axis.name) { LogTrace.axisChannel[axis.name] }
+    val auto = remember(rev, axis.name, log) { LogTrace.autoChannel(log.asTraceLog(), axis.name, axis.units)?.name }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text(
+            axis.name + if (axis.units.isNotBlank()) "  [${axis.units}]" else "",
+            fontSize = 13.sp,
+        )
+        Box {
+            OutlinedButton(onClick = { open = true }) {
+                Text(
+                    when (chosen) {
+                        null -> "Automatic: " + (auto ?: "no matching channel")
+                        LogTrace.NoChannel -> LogTrace.NoChannel
+                        else -> chosen
+                    },
+                    fontSize = 13.sp,
+                )
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text("Automatic (" + (auto ?: "no matching channel") + ")") },
+                    onClick = { LogTrace.axisChannel.remove(axis.name); open = false; onChanged() },
+                )
+                DropdownMenuItem(
+                    text = { Text(LogTrace.NoChannel) },
+                    onClick = { LogTrace.axisChannel[axis.name] = LogTrace.NoChannel; open = false; onChanged() },
+                )
+                for (n in log.channelNames()) {
+                    DropdownMenuItem(
+                        text = { Text(n) },
+                        onClick = { LogTrace.axisChannel[axis.name] = n; open = false; onChanged() },
+                    )
+                }
+            }
         }
     }
 }
