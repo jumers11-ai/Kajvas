@@ -48,21 +48,66 @@ fun main() {
     same(FaultCode.None.status, 0x88, "wypełniacz ma status 88")
     ck(read.codes.none { it == FaultCode.None }, "wypełniacz odfiltrowany")
 
-    // ---- sterownik, który nie odpowiada po KW1281, musi dać czytelny błąd, a nie ciszę.
-    // Ten symulator odpowiada wtedy na innej prędkości, więc trafiamy w komunikat o synchronizacji, a nie
-    // w gałąź „to nie jest KW1281" — obie są poprawne, obie mówią użytkownikowi, co sprawdzić.
-    val kwpSim = SimulatedKw1281Ecu().apply { WakeScript.addLast(SimulatedKw1281Ecu.Wake.KWP2031) }
-    var message: String? = null
-    try {
-        FaultCodeSession({ kwpSim }).Read()
-    } catch (e: Exception) {
-        message = e.message
+    // ---- katalog sterowników: numer sterownika jest liczbą szesnastkową, nie dziesiętną
+    same(EcuModules.parse("17"), 0x17, "17 to adres 0x17")
+    same(EcuModules.parse("1"), 0x01, "jedna cyfra to też adres")
+    same(EcuModules.parse("0x46"), 0x46, "zapis z 0x")
+    same(EcuModules.parse(" 56 "), 0x56, "spacje wokół nie przeszkadzają")
+    same(EcuModules.parse("00"), null, "00 nie jest adresem sterownika")
+    same(EcuModules.parse("zz"), null, "śmieci odrzucone")
+    same(EcuModules.parse("123"), null, "trzy cyfry odrzucone")
+    same(EcuModules.describe(0x01), "01 - Engine", "opis silnika")
+    same(EcuModules.describe(0x17), "17 - Instruments", "opis zestawu wskaźników")
+    same(EcuModules.describe(0x2A), "2A", "adres spoza katalogu pokazuje sam numer")
+    ck(EcuModules.of(0x01).isEngine, "01 to silnik")
+    ck(!EcuModules.of(0x17).isEngine, "17 to nie silnik")
+    ck(EcuModules.All.map { it.address }.distinct().size == EcuModules.All.size, "brak powtórzonych adresów")
+    ck(EcuModules.All.all { EcuModules.parse(it.code) == it.address }, "każdy numer z katalogu da się z powrotem sparsować")
+
+    // ---- inny sterownik niż silnik: ta sama sesja, inny adres w wybudzeniu
+    val dash = SimulatedKw1281Ecu().apply { Address = 0x17 }
+    val dashResult = FaultCodeSession({ dash }, 0x17).Read()
+    same(dashResult.address, 0x17, "wynik niesie adres, który czytano")
+    same(dashResult.codes.size, 2, "ten sam kształt odpowiedzi co dla silnika")
+    ck(dash.WakeLog.any { it.startsWith("address 17") }, "adres 17 poszedł w wybudzeniu: ${dash.WakeLog}")
+    ck(dash.ProtocolErrors.isEmpty(), "sesja na adresie 17 bez błędów protokołu: ${dash.ProtocolErrors}")
+
+    // ---- adres, pod którym nic nie siedzi: musi być wyjątek, a nie cisza albo puste „brak błędów"
+    val absent = SimulatedKw1281Ecu().apply { Address = 0x17 }
+    var missing: String? = null
+    try { FaultCodeSession({ absent }, 0x03).Read() } catch (e: Exception) { missing = e.message }
+    ck(missing != null && missing!!.isNotBlank(), "brak sterownika pod adresem kończy się komunikatem, nie pustą listą")
+
+    // ---- sterownik mówiący KWP2000: te same dwie operacje, usługi 18 i 14
+    val kwpSim = SimulatedKw1281Ecu().apply {
+        Address = 0x46
+        ExpectedKwpBaud = 9600
+        WakeScript.addLast(SimulatedKw1281Ecu.Wake.KWP2031)
     }
-    ck(message != null && message!!.isNotBlank(), "sterownik bez KW1281 kończy się wyjątkiem z komunikatem")
-    ck(
-        message!!.contains("KW1281") || message!!.contains("9600") || message!!.contains("speed"),
-        "komunikat podpowiada, czego szukać ($message)",
-    )
+    val kwpRead = FaultCodeSession({ kwpSim }, 0x46).Read()
+    same(kwpRead.protocol, "KWP2000", "wynik podaje protokół, którym odpowiedział sterownik")
+    same(kwpRead.codes.size, 2, "dwa kody z usługi 18, jest ${kwpRead.codes.map { it.toString() }}")
+    same(kwpRead.codes[0].toString(), "00513 - status 2F", "kod KWP2000 z surowym bajtem statusu")
+    ck(kwpSim.KwpRequests.any { it[0] == 0x18 }, "poszła usługa 18 (odczyt błędów)")
+    ck(kwpSim.KwpRequests.none { it[0] == 0x14 }, "sam odczyt niczego nie kasuje")
+    ck(kwpSim.KwpRequests.any { it[0] == 0x10 }, "przed odczytem otwarta jest sesja diagnostyczna")
+    ck(kwpSim.ProtocolErrors.isEmpty(), "sesja KWP2000 bez błędów protokołu: ${kwpSim.ProtocolErrors}")
+
+    // Kasowanie po KWP2000: usługa 14, a potem ponowny odczyt — tu symulator gasi błędy, więc lista jest pusta.
+    val kwpClear = SimulatedKw1281Ecu().apply {
+        Address = 0x46
+        ExpectedKwpBaud = 9600
+        WakeScript.addLast(SimulatedKw1281Ecu.Wake.KWP2031)
+    }
+    val afterClear = FaultCodeSession({ kwpClear }, 0x46).Clear()
+    ck(kwpClear.KwpRequests.any { it[0] == 0x14 }, "poszła usługa 14 (kasowanie)")
+    same(afterClear.codes.size, 0, "po skasowaniu symulator nie zgłasza już błędów")
+    same(kwpClear.KwpFaultsRead, 1, "kasowanie czyta raz, po skasowaniu")
+    ck(kwpClear.ProtocolErrors.isEmpty(), "sesja kasowania KWP2000 bez błędów protokołu: ${kwpClear.ProtocolErrors}")
+
+    // ---- formatowanie kodu KWP2000: bajt statusu zostaje surowy, bo jego bity nie znaczą tego co w KW1281
+    same(FaultCode(561, 0x2F, false).toString(), "00561 - status 2F", "kod KWP2000")
+    same(FaultCode(561, 0x82, true).toString(), "00561 - 02-10", "ten sam zapis dla KW1281 bez zmian")
 
     println("FaultCodesSelfTest OK ($checks sprawdzeń)")
 }

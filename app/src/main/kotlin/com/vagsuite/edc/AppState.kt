@@ -200,16 +200,54 @@ class AppState(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Który sterownik jest wybrany do diagnostyki — adres jak w [vagsuite.kline.EcuModules], domyślnie silnik.
+     *
+     * Jedno ustawienie dla danych na żywo i dla pamięci błędów, bo w aucie to jedna czynność: podłączam się do
+     * sterownika i patrzę, co mówi. Edycja map, odczyt i zapis wsadu zostają przy silniku niezależnie od tego
+     * ustawienia — tamte funkcje dotyczą wyłącznie EDC15.
+     */
+    var moduleAddress: Int by mutableStateOf(
+        prefs.getInt("moduleAddress", vagsuite.kline.EcuModules.EngineAddress),
+    )
+        private set
+
+    /** Czy wybrany jest sterownik silnika. */
+    val isEngineModule: Boolean get() = moduleAddress == vagsuite.kline.EcuModules.EngineAddress
+
+    /** Bloki pomiarowe są pamiętane osobno dla każdego sterownika: grupa 001 znaczy w każdym co innego. */
+    private fun groupsKey(addr: Int) = String.format(java.util.Locale.ROOT, "liveGroups.%02X", addr and 0xFF)
+
+    @JvmName("applyModuleAddress")
+    fun setModuleAddress(addr: Int) {
+        val a = addr and 0xFF
+        if (a == moduleAddress) return
+        moduleAddress = a
+        prefs.edit().putInt("moduleAddress", a).apply()
+        liveGroups = prefs.getString(groupsKey(a), "1") ?: "1"
+        // Odczytane kody dotyczyły poprzedniego sterownika; pokazywanie ich pod nagłówkiem nowego byłoby
+        // przekłamaniem, a to akurat ta informacja, na podstawie której ktoś kupuje część.
+        faults = null
+        faultsAfterClear = false
+    }
+
+    /**
      * The measuring blocks the live reader cycles through, as a comma-separated list ("1" or "1,2,11").
      * The default is group 001, which every EDC15 answers; the fast group 96 needs the fast-diag patch.
+     * Pamiętane osobno dla każdego sterownika — klucz sprzed podziału jest wczytywany dla silnika, żeby wybór
+     * zapisany wcześniejszą wersją aplikacji nie przepadł.
      */
-    var liveGroups: String by mutableStateOf(prefs.getString("liveGroups", "1") ?: "1")
+    var liveGroups: String by mutableStateOf(
+        prefs.getString(
+            String.format(java.util.Locale.ROOT, "liveGroups.%02X", prefs.getInt("moduleAddress", 0x01) and 0xFF),
+            prefs.getString("liveGroups", "1"),
+        ) ?: "1",
+    )
         private set
 
     @JvmName("applyLiveGroups")
     fun setLiveGroups(s: String) {
         liveGroups = s
-        prefs.edit().putString("liveGroups", s).apply()
+        prefs.edit().putString(groupsKey(moduleAddress), s).apply()
     }
 
     var useFastGroup: Boolean by mutableStateOf(prefs.getBoolean("useFastGroup", true))

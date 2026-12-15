@@ -39,8 +39,15 @@ interface LiveReaderListener {
  *   attempt, the transport is closed when that attempt ends ([KLineLink.Dispose]), like the C# SerialPort.
  *   (An Android implementation that keeps the USB device open can hand out a wrapper whose close() does nothing.)
  * @param sequence the groups to read in turn.
+ * @param address the controller to wake up, as [EcuModules] numbers them; the engine by default. Any other
+ *   controller is read exactly the same way, but it answers its OWN groups: a group number means something
+ *   different in each controller, and [Labels] (an engine label file) must not be passed for another one.
  */
-class LiveReader(private val openPort: () -> SerialTransport, sequence: List<Int>) {
+class LiveReader(
+    private val openPort: () -> SerialTransport,
+    sequence: List<Int>,
+    private val address: Int = EcuModules.EngineAddress,
+) {
     private val sequence: List<Int> = ArrayList(sequence)
     private val sync = Any()
     private var worker: Thread? = null
@@ -190,9 +197,15 @@ class LiveReader(private val openPort: () -> SerialTransport, sequence: List<Int
                         var busy = 0
                         while (link.TryReadByte(300) >= 0 && (System.nanoTime() - quiet) / 1_000_000L < 6000L) busy++
                         if (busy > 0) AddTrace("$busy byte(s) on the line before the wake-up")
-                        val s = KLineConnect.Open(link, 0x01, false, false)
+                        val s = KLineConnect.Open(link, address, false, false)
                         try {
-                            if (s is Kw1281Session) s.Fast = Fast
+                            // The fast group is a raw RAM block of a patched ENGINE controller, decoded with that
+                            // patch's own variable list: handing it to another controller would decode whatever
+                            // that controller returns as engine variables, i.e. plausible nonsense.
+                            if (s is Kw1281Session && address == EcuModules.EngineAddress) s.Fast = Fast
+                            // A KWP2000 controller refuses measuring blocks (7F 21 11) until the diagnostic
+                            // session is open; KW1281 needs nothing of the sort.
+                            if (s is Kwp2000Session) s.StartDiagnosticSession()
                             // the last ident block is the binary coding: keep the text lines only
                             val text = ArrayList<String>()
                             for (l in s.Identify()) if (l.isNotEmpty() && Printable(l) == l.trim()) text.add(l.trim())

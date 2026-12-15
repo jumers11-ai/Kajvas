@@ -448,8 +448,9 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
 
         ScreenHeader(
-            "Sterownik",
-            "Odczyt i zapis pamięci EDC15 przez kabel KKL",
+            "Sterownik silnika",
+            "Odczyt i zapis pamięci EDC15 przez kabel KKL — zawsze sterownik 01, niezależnie od wyboru " +
+                "sterownika do diagnostyki",
         ) {
             // Stan zadania jednym rzutem oka, także gdy treść jest przewinięta poza pasek postępu.
             StatusPill(ecuStateLabel(j.running, j.isWrite, j.statusKind), statusColor)

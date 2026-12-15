@@ -4,32 +4,38 @@ import vagsuite.io.SerialTransport
 import java.util.Locale
 
 /**
- * One stored fault code, as KW1281 block 07 returns it.
+ * One stored fault code.
  *
  * @param dtc the five-digit VAG code (e.g. 561 shows as "00561").
- * @param status the status byte: bits 0..6 are the fault type, bit 7 marks an intermittent fault.
+ * @param status the status byte as the controller sent it. Under KW1281 bits 0..6 are the fault type and bit 7
+ *   marks an intermittent fault; under KWP2000 the byte is a different bit-field, which is why [kw1281] decides
+ *   whether it may be read that way at all.
+ * @param kw1281 true when the code came from a KW1281 controller (block 07), false for KWP2000 (service 18).
  */
-data class FaultCode(val dtc: Int, val status: Int) {
+data class FaultCode(val dtc: Int, val status: Int, val kw1281: Boolean = true) {
 
-    /** Bits 0..6 of the status byte: the fault type, as VCDS shows it before the dash. */
+    /** Bits 0..6 of the status byte: the fault type, as VCDS shows it before the dash. KW1281 only. */
     val faultType: Int get() = status and 0x7F
 
-    /** Bit 7: the fault is intermittent (VCDS appends "-10" to such a code). */
+    /** Bit 7: the fault is intermittent (VCDS appends "-10" to such a code). KW1281 only. */
     val intermittent: Boolean get() = (status and 0x80) != 0
 
     /**
-     * "00561 - 02-10", exactly the notation kw1281test and VCDS use: the code, the fault type, and 10 for an
-     * intermittent fault (00 for a permanent one).
+     * "00561 - 02-10" for KW1281, exactly the notation kw1281test and VCDS use: the code, the fault type, and 10
+     * for an intermittent fault (00 for a permanent one). For KWP2000, "00561 - status 2F": the raw status byte,
+     * because its bits do not carry the KW1281 meaning and inventing one would be a guess about a car fault.
      *
-     * No text description: what a code and a fault type mean comes from VCDS's label files, which this port does
-     * not ship. Printing a guessed description for a car fault would be worse than printing none.
+     * No text description either: what a code and a fault type mean comes from VCDS's label files, which this
+     * port does not ship.
      */
-    override fun toString(): String = String.format(
-        Locale.ROOT, "%05d - %02d-%02d", dtc, faultType, if (intermittent) 10 else 0,
-    )
+    override fun toString(): String =
+        if (kw1281) String.format(
+            Locale.ROOT, "%05d - %02d-%02d", dtc, faultType, if (intermittent) 10 else 0,
+        )
+        else String.format(Locale.ROOT, "%05d - status %02X", dtc, status and 0xFF)
 
     companion object {
-        /** The "no fault stored" record the ECU pads its answer with. */
+        /** The "no fault stored" record a KW1281 controller pads its answer with. */
         val None = FaultCode(0xFFFF, 0x88)
     }
 }
@@ -40,15 +46,25 @@ class FaultCodeResult(
     val codes: List<FaultCode>,
     /** The controller's identification lines, as on connecting. */
     val ecu: String,
+    /** Which protocol answered: "KW1281" or "KWP2000". */
+    val protocol: String = "KW1281",
+    /** The address that was read, as [EcuModules] numbers them. */
+    val address: Int = EcuModules.EngineAddress,
 )
 
 /**
- * Reads and clears the stored fault codes of controller 01 (engine) over a KKL cable.
+ * Reads and clears the stored fault codes of one controller over a KKL cable.
  *
- * One short session per call: wake up, identify, run block 07 (read) or 05 (clear), close. The live reader holds
- * the cable for as long as it runs, so a caller must stop it first — there is one K-line and one session on it.
+ * One short session per call: wake up, identify, read or clear, close. The live reader holds the cable for as
+ * long as it runs, so a caller must stop it first — there is one K-line and one session on it.
+ *
+ * @param address the controller to address, as [EcuModules] numbers them; the engine by default. Every
+ *   controller answers the same two operations, under whichever of the two protocols it speaks.
  */
-class FaultCodeSession(private val openPort: () -> SerialTransport) {
+class FaultCodeSession(
+    private val openPort: () -> SerialTransport,
+    private val address: Int = EcuModules.EngineAddress,
+) {
 
     /** Receives the progress lines (the same text the live reader logs). */
     var Log: ((String) -> Unit)? = null
@@ -58,16 +74,17 @@ class FaultCodeSession(private val openPort: () -> SerialTransport) {
 
     private val trace = java.util.ArrayDeque<String>()
 
-    /** Reads the stored fault codes (KW1281 block 07). */
-    fun Read(): FaultCodeResult = withSession { it.ReadFaultCodes() }
+    /** Reads the stored fault codes (KW1281 block 07, KWP2000 service 18). */
+    fun Read(): FaultCodeResult = withSession(clear = false)
 
     /**
-     * Clears the stored fault codes (KW1281 block 05) and returns what is still stored afterwards — a fault that
-     * is still present comes straight back, which is the useful answer rather than a failure.
+     * Clears the stored fault codes (KW1281 block 05, KWP2000 service 14) and returns what is still stored
+     * afterwards — a fault that is still present comes straight back, which is the useful answer rather than a
+     * failure.
      */
-    fun Clear(): FaultCodeResult = withSession { it.ClearFaultCodes() }
+    fun Clear(): FaultCodeResult = withSession(clear = true)
 
-    private fun withSession(action: (Kw1281Session) -> List<IntArray>): FaultCodeResult {
+    private fun withSession(clear: Boolean): FaultCodeResult {
         val link = KLineLink(openPort(), 9600, true, false)
         try {
             if (TraceSink != null) link.Trace = { line -> addTrace(line) }
@@ -78,24 +95,30 @@ class FaultCodeSession(private val openPort: () -> SerialTransport) {
             while (link.TryReadByte(300) >= 0 && (System.nanoTime() - quiet) / 1_000_000L < 6000L) busy++
             if (busy > 0) addTrace("$busy byte(s) on the line before the wake-up")
 
-            val s = KLineConnect.Open(link, 0x01, false, false)
-            if (s !is Kw1281Session) {
-                s.Dispose()
-                throw KLineException("the controller answered ${s.Protocol}; fault codes need KW1281")
-            }
+            val s = KLineConnect.Open(link, address, false, false)
             try {
+                // KWP2000 refuses both measuring blocks and fault codes before the diagnostic session is open.
+                if (s is Kwp2000Session) s.StartDiagnosticSession()
+
                 val text = ArrayList<String>()
                 for (l in s.Identify()) if (l.isNotEmpty() && printable(l) == l.trim()) text.add(l.trim())
                 val ecu = text.joinToString("  ")
-                Log?.invoke("01 — Engine: $ecu")
+                Log?.invoke(EcuModules.describe(address) + " [" + s.Protocol + "]: " + ecu)
 
-                val raw = action(s)
-                val codes = raw.map { FaultCode(it[0], it[1]) }.filter { it != FaultCode.None }
+                val kw = s is Kw1281Session
+                val raw = when {
+                    s is Kw1281Session -> if (clear) s.ClearFaultCodes() else s.ReadFaultCodes()
+                    s is Kwp2000Session -> if (clear) s.ClearFaultCodes() else s.ReadFaultCodes()
+                    else -> throw KLineException("fault codes are not implemented for " + s.Protocol)
+                }
+                // Both protocols pad their answer: KW1281 with the "no fault" record, KWP2000 with zero codes.
+                val codes = raw.map { FaultCode(it[0], it[1], kw) }
+                    .filter { it.dtc != 0 && it != FaultCode.None }
                 Log?.invoke(
                     if (codes.isEmpty()) "no fault codes stored"
                     else "${codes.size} fault code(s): " + codes.joinToString("; ") { it.toString() },
                 )
-                return FaultCodeResult(codes, ecu)
+                return FaultCodeResult(codes, ecu, s.Protocol, address)
             } finally {
                 try { s.Dispose() } catch (_: Exception) { }
             }

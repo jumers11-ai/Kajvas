@@ -27,6 +27,7 @@ import com.vagsuite.edc.AppState
 import com.vagsuite.edc.LiveBus
 import com.vagsuite.edc.LiveSession
 import com.vagsuite.edc.Screen
+import com.vagsuite.edc.moduleLabelPl
 import com.vagsuite.edc.usb.UsbConnector
 import com.vagsuite.edc.KeepAliveService
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,8 @@ import kotlinx.coroutines.withContext
 import vagsuite.kline.FaultCodeSession
 
 /**
- * Pamięć błędów sterownika 01 (silnik): odczyt i kasowanie.
+ * Pamięć błędów wybranego sterownika: odczyt i kasowanie. Sterownik wybiera się kartą [ModuleCard] — tą samą,
+ * co na ekranie danych na żywo, bo to jedno ustawienie dla obu czynności.
  *
  * Kody pokazywane są w notacji, której używa VCDS i kw1281test — numer kodu, typ błędu i „-10" przy błędzie
  * sporadycznym. Opisów słownych nie ma celowo: ich źródłem są pliki etykiet VCDS, których ta aplikacja nie
@@ -67,7 +69,7 @@ fun FaultsScreen(state: AppState) {
             }
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val session = FaultCodeSession({ UsbConnector.open(context) })
+                    val session = FaultCodeSession({ UsbConnector.open(context) }, state.moduleAddress)
                     session.Log = { line -> state.liveLines.add(line) }
                     session.TraceSink = { text -> state.liveLines.add("Zrzut K-line:\n$text") }
                     if (clear) session.Clear() else session.Read()
@@ -89,7 +91,7 @@ fun FaultsScreen(state: AppState) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader(
             "Pamięć błędów",
-            "Sterownik 01 — silnik",
+            "Sterownik " + moduleLabelPl(state.moduleAddress),
             trailing = {
                 val f = state.faults
                 when {
@@ -99,6 +101,8 @@ fun FaultsScreen(state: AppState) {
                 }
             },
         )
+
+        ModuleCard(state)
 
         SectionCard("Odczyt") {
             Text(
@@ -142,8 +146,13 @@ fun FaultsScreen(state: AppState) {
                 if (state.faultsAfterClear) "Po skasowaniu" else "Zapisane błędy",
                 accent = if (f.codes.isEmpty()) OkGreen else FailRed,
             ) {
+                Text(
+                    moduleLabelPl(f.address) + "  ·  " + f.protocol,
+                    style = TechStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 if (f.ecu.isNotBlank()) {
-                    Text(f.ecu, style = TechStyle, modifier = Modifier.padding(bottom = 8.dp))
+                    Text(f.ecu, style = TechStyle, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
                 }
                 if (f.codes.isEmpty()) {
                     Text(
@@ -171,21 +180,32 @@ fun FaultsScreen(state: AppState) {
                             Column(Modifier.weight(1f)) {
                                 Text(c.toString(), style = NumberStyle)
                                 Text(
-                                    "kod %05d, typ błędu %02d".format(c.dtc, c.faultType),
+                                    if (c.kw1281) "kod %05d, typ błędu %02d".format(c.dtc, c.faultType)
+                                    else "kod %05d, bajt statusu %02X".format(c.dtc, c.status),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            StatusPill(
-                                if (c.intermittent) "sporadyczny" else "trwały",
-                                if (c.intermittent) WarnAmber else FailRed,
-                            )
+                            // Podział na „trwały" i „sporadyczny" to odczyt bitu 7 statusu w KW1281. W KWP2000
+                            // ten bajt jest innym polem bitowym, więc zamiast zgadywać, pokazujemy protokół.
+                            if (c.kw1281) {
+                                StatusPill(
+                                    if (c.intermittent) "sporadyczny" else "trwały",
+                                    if (c.intermittent) WarnAmber else FailRed,
+                                )
+                            } else {
+                                StatusPill("KWP2000", Muted)
+                            }
                         }
                     }
                     Text(
                         "Numer kodu to pięciocyfrowy kod VAG — po nim znajdziesz opis usterki. Aplikacja nie " +
                             "dopisuje własnych opisów, bo ich źródłem są pliki etykiet VCDS, których tu nie ma, " +
-                            "a zgadnięty opis usterki w aucie bywa gorszy niż jego brak.",
+                            "a zgadnięty opis usterki w aucie bywa gorszy niż jego brak." +
+                            if (f.protocol == "KW1281") ""
+                            else " Ten sterownik odpowiada protokołem KWP2000, w którym bajt statusu ma inne " +
+                                "znaczenie niż w KW1281, więc zostaje pokazany surowo — bez podziału na błąd " +
+                                "trwały i sporadyczny.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 10.dp),
@@ -214,7 +234,7 @@ fun FaultsScreen(state: AppState) {
 
     if (confirmClear) {
         ConfirmDialog(
-            title = "Skasować pamięć błędów?",
+            title = "Skasować pamięć błędów — " + moduleLabelPl(state.moduleAddress) + "?",
             message = "Kasowanie usuwa zapisane kody razem z warunkami, w jakich wystąpiły — po tym nie da się " +
                 "już sprawdzić, co i kiedy się zdarzyło.\n\n" +
                 "Usterka, która nadal występuje, zapisze się ponownie od razu po skasowaniu. Jeśli chcesz " +

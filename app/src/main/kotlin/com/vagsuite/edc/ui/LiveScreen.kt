@@ -42,6 +42,7 @@ import com.vagsuite.edc.KeepAliveService
 import com.vagsuite.edc.LiveBus
 import com.vagsuite.edc.LiveSession
 import com.vagsuite.edc.Screen
+import com.vagsuite.edc.moduleLabelPl
 import com.vagsuite.edc.usb.UsbConnector
 import vagsuite.kline.FastGroup
 import vagsuite.kline.LiveReader
@@ -96,7 +97,7 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
 
         ScreenHeader(
-            "Sterownik 01 — silnik",
+            "Sterownik " + moduleLabelPl(state.moduleAddress),
             "Dane na żywo z bloków pomiarowych",
         ) {
             when {
@@ -105,6 +106,8 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                 else -> StatusPill("rozłączono", Muted)
             }
         }
+
+        ModuleCard(state)
 
         // Cyjan jest tu kolorem danych na żywo, więc cała sekcja połączenia dostaje go jako akcent.
         SectionCard("Połączenie", accent = if (LiveBus.running) Live else MaterialTheme.colorScheme.outline) {
@@ -166,16 +169,30 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                     Text("Wybierz…", style = MaterialTheme.typography.labelLarge)
                 }
             }
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Switch(
-                    checked = state.useFastGroup,
-                    onCheckedChange = { state.setUseFastGroup(it) },
-                    enabled = !LiveBus.running,
-                )
+            if (state.isEngineModule) {
+                // Grupa szybka to blok RAM-u sterownika silnika z łatką — w innym sterowniku nie ma czego
+                // dekodować, więc przełącznik w ogóle się tam nie pokazuje.
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = state.useFastGroup,
+                        onCheckedChange = { state.setUseFastGroup(it) },
+                        enabled = !LiveBus.running,
+                    )
+                    Text(
+                        "Dekoduj grupę szybką (96) listą zmiennych z łatki",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+            } else {
                 Text(
-                    "Dekoduj grupę szybką (96) listą zmiennych z łatki",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(start = 8.dp),
+                    "Numery grup w tym sterowniku znaczą co innego niż w silniku, a nazw jego kanałów " +
+                        "aplikacja nie zna. Wartości i jednostki są prawidłowe — przychodzą ze sterownika. " +
+                        "Grupa, której sterownik nie zna, zostanie odrzucona i trafi do logu, więc listę " +
+                        "można bezpiecznie sprawdzać po kolei.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -355,8 +372,8 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
         )
         Text(
             "Do odczytu wartości wystarczy kabel; grupa szybka (96) wymaga łatki szybkiej diagnostyki " +
-                "w sterowniku (ekran Plik). CSV zawiera każdy kanał czytanych bloków, tak jak log z VCDS. " +
-                "Nie zostawiaj pracującego silnika bez nadzoru podczas nagrywania.",
+                "w sterowniku silnika (ekran Wsad). CSV zawiera każdy kanał czytanych bloków, tak jak log " +
+                "z VCDS. Nie zostawiaj pracującego silnika bez nadzoru podczas nagrywania.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
@@ -366,11 +383,13 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
 
     if (pickerOpen) {
         // Built once per opening: the catalogue depends only on the shipped label file and the fast-group list.
-        val catalogue = remember(state.useFastGroup) {
-            MeasuringBlocks.catalogue(
-                LiveReader.LoadLabels(),
-                if (state.useFastGroup) runCatching { FastGroup.Load() }.getOrNull() else null,
-            )
+        val catalogue = remember(state.useFastGroup, state.moduleAddress) {
+            if (state.isEngineModule)
+                MeasuringBlocks.catalogue(
+                    LiveReader.LoadLabels(),
+                    if (state.useFastGroup) runCatching { FastGroup.Load() }.getOrNull() else null,
+                )
+            else MeasuringBlocks.generic()
         }
         BlockPickerDialog(
             catalogue = catalogue,

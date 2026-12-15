@@ -71,6 +71,18 @@ object MeasuringBlocks {
     }
 
     /**
+     * The catalogue for a controller this app has no label file for: groups 1..[count], named by nothing.
+     *
+     * Only the engine has names here, because the shipped label file is an engine one and a group number means
+     * something different in every controller — group 001 of the instruments is not engine speed. The values and
+     * their units still come out right: the scaling comes from the formula byte the controller sends with each
+     * value, which is part of the protocol and not of any label file. A group the controller does not know is
+     * refused and reported, so the list can be probed without risk.
+     */
+    fun generic(count: Int = 16): List<MeasuringBlock> =
+        (1..count.coerceIn(1, 255)).map { MeasuringBlock(it, emptyList()) }
+
+    /**
      * The catalogue plus [extra] group numbers the user typed in, kept in ascending order and without
      * duplicating a group the catalogue already has.
      */

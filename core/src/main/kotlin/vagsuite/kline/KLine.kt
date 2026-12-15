@@ -847,6 +847,36 @@ class Kwp2000Session(private val link: KLineLink, ecuAddress: Int) : IKLineSessi
         return v
     }
 
+    /**
+     * The stored fault codes (readDiagnosticTroubleCodesByStatus, 18 02 FF 00: all codes, any status).
+     *
+     * The answer is 58 <count> followed by one three-byte record per code: code high, code low, status byte.
+     * Returned in the same shape as [Kw1281Session.ReadFaultCodes] — {code, status} per entry — but the status
+     * byte does NOT carry the KW1281 meaning, so the caller must not read a fault type out of it.
+     */
+    fun ReadFaultCodes(): MutableList<IntArray> = Dtcs(Request(0x18, 0x02, 0xFF, 0x00))
+
+    /**
+     * Clears the fault memory (clearDiagnosticInformation, 14 FF 00: all groups) and reads back what is still
+     * stored — a fault that is still present comes straight back, which is the useful answer.
+     */
+    fun ClearFaultCodes(): MutableList<IntArray> {
+        Request(0x14, 0xFF, 0x00)
+        return ReadFaultCodes()
+    }
+
+    /** The three-byte records of a 58 answer. The count byte is only checked, never trusted over the length. */
+    private fun Dtcs(r: ByteArray): MutableList<IntArray> {
+        val out = ArrayList<IntArray>()
+        var i = 2                                   // past 58 <count>
+        while (i + 3 <= r.size) {
+            val dtc = (r.u8(i) shl 8) or r.u8(i + 1)
+            out.add(intArrayOf(dtc, r.u8(i + 2)))
+            i += 3
+        }
+        return out
+    }
+
     override fun KeepAlive() { Request(0x3E, 0x01) }
 
     override fun Dispose() {

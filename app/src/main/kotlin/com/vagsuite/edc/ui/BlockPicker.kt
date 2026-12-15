@@ -37,8 +37,9 @@ import vagsuite.kline.MeasuringBlock
 
 /**
  * Picks which measuring blocks the live reader cycles through — the Android counterpart of typing a group number
- * into VCDS. Blocks come from the app's label file; a group it does not name can still be added by number,
- * because an EDC15 answers a group whether or not a label for it exists.
+ * into VCDS. For the engine the blocks come from the app's label file; for every other controller only the
+ * numbers are offered, because that label file describes the engine alone. A group the list does not name can
+ * still be added by number, because a controller answers a group whether or not a label for it exists.
  */
 @Composable
 fun BlockPickerDialog(
@@ -61,7 +62,7 @@ fun BlockPickerDialog(
         text = {
             Column {
                 Text(
-                    "Każdy zaznaczony blok to jedna grupa, o którą sterownik silnika jest pytany w kółko. " +
+                    "Każdy zaznaczony blok to jedna grupa, o którą sterownik jest pytany w kółko. " +
                         "Im mniej bloków, tym szybciej odświeża się każdy z nich.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -138,7 +139,8 @@ fun BlockPickerDialog(
                                 // Nazwy kanałów zostają po angielsku — pochodzą z pliku etykiet.
                                 Text(
                                     if (b.channels.isEmpty())
-                                        "Brak nazw kanałów w pliku etykiet — grupa i tak jest czytana, jako 0${b.group}.1, .2, …"
+                                        "Bez nazw kanałów — grupa i tak jest czytana, jako " +
+                                            String.format(java.util.Locale.ROOT, "%03d", b.group) + ".1, .2, …"
                                     else b.channels.joinToString(", "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

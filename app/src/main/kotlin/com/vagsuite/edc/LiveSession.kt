@@ -12,7 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 
 /**
- * Uruchamianie i zatrzymywanie odczytu ze sterownika 01 (silnik).
+ * Uruchamianie i zatrzymywanie odczytu z wybranego sterownika.
  *
  * Mieszka poza ekranem „Na żywo", bo odczyt startuje się z dwóch miejsc: z tamtego ekranu i wprost z edytora
  * mapy („Śledź teraz"). Logika jest jedna, żeby oba wejścia dawały dokładnie ten sam przebieg: te same
@@ -37,17 +37,24 @@ object LiveSession {
         LiveBus.postStatus("Łączenie…")
         LiveBus.postRunning(true)
 
-        val r = LiveReader({ UsbConnector.open(context) }, groups)
+        val address = state.moduleAddress
+        val engine = state.isEngineModule
+        val label = moduleLabelPl(address)
+
+        val r = LiveReader({ UsbConnector.open(context) }, groups, address)
         // Grupa 96 w sterowniku z łatką to surowy blok RAM-u: rozkodowuje się wyłącznie tą samą listą zmiennych,
-        // z której zbudowano łatkę (fastdiag_vars.txt, dołączony do aplikacji).
-        if (state.useFastGroup) {
+        // z której zbudowano łatkę (fastdiag_vars.txt, dołączony do aplikacji) — czyli tylko dla silnika.
+        if (state.useFastGroup && engine) {
             try {
                 r.Fast = FastGroup.Load()
             } catch (e: Exception) {
                 state.liveLines.add("Nie udało się wczytać listy zmiennych grupy szybkiej: ${e.message}")
             }
         }
-        r.Labels = LiveReader.LoadLabels()
+        // Plik etykiet to plik silnikowy (rodzina 038 906 019). W innym sterowniku ta sama grupa niesie zupełnie
+        // inne wielkości, więc nazwy kanałów zostają puste — wartości i jednostki i tak są prawidłowe, bo ich
+        // skalowanie przychodzi z bajtu formuły, który jest częścią protokołu, a nie pliku etykiet.
+        r.Labels = if (engine) LiveReader.LoadLabels() else null
         r.TraceSink = { text -> state.liveLines.add("Zrzut K-line:\n$text") }
         r.RecordingOpener = { _ ->
             val buf = ByteArrayOutputStream()
@@ -58,9 +65,9 @@ object LiveSession {
             // Wszystkie te metody wołane są z wątku czytnika, więc wolno im dotykać wyłącznie zwykłych pól
             // LiveBus i kolejek AppState — nigdy stanu Compose.
             override fun Connected(text: String) {
-                LiveBus.postStatus("Połączono ze sterownikiem 01 — silnik")
+                LiveBus.postStatus("Połączono ze sterownikiem $label")
                 LiveBus.postEcuIdent(text)
-                state.liveLines.add("01 — silnik: $text")
+                state.liveLines.add("$label: $text")
             }
 
             override fun GroupRead(group: Int, time: Double, values: List<MeasuredValue>?, error: String?, rate: Double) {

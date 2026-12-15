@@ -90,5 +90,16 @@ fun main() {
         "grupa bez nazw kanałów nie dopasowuje niczego",
     )
 
+    // Katalog dla sterownika, dla którego nie ma pliku etykiet: same numery grup, żadnych zmyślonych nazw.
+    val generic = MeasuringBlocks.generic()
+    eq(generic.size, 16, "domyślnie szesnaście grup")
+    eq(generic.first().group, 1, "pierwsza grupa to 001")
+    eq(generic.last().group, 16, "ostatnia to 016")
+    check(generic.all { it.channels.isEmpty() }, "żadna grupa nie dostaje nazw kanałów z pliku silnika")
+    check(generic.none { it.fast }, "grupa szybka nie trafia do obcego sterownika")
+    eq(MeasuringBlocks.generic(4).size, 4, "liczba grup jest konfigurowalna")
+    eq(MeasuringBlocks.generic(0).size, 1, "zero jest sprowadzane do jednej grupy, nie do pustej listy")
+    eq(MeasuringBlocks.channelName(generic.first(), 2), "001.2", "kanał bez nazwy to numer grupy i pozycji")
+
     println("MeasuringBlocksSelfTest OK ($checks checks, ${cat.size} blocks, ${catFast.count { it.fast }} fast)")
 }

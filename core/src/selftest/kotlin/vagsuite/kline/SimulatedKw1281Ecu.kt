@@ -35,6 +35,7 @@ class SimulatedKw1281Ecu : SerialTransport {
     @Volatile var PendingOnGroup2 = false     // KWP: 21 02 first answers 7F 21 78 (response pending)
     @Volatile var GapCheck = true             // KWP: count P3 / P4 violations
     @Volatile var CorruptComplement = false   // KW1281: the next complement the ECU sends is wrong
+    @Volatile var Address = 0x01              // the address this ECU answers on (01 = engine)
     @Volatile var ExpectedKw1281Baud = 9600
     @Volatile var ExpectedKwpBaud = 10400
     val WakeScript = java.util.ArrayDeque<Wake>()   // answers of the successive wake-ups (default: KW1281)
@@ -44,6 +45,8 @@ class SimulatedKw1281Ecu : SerialTransport {
     val WakeLog = ArrayList<String>()
     val TitlesSeen = ArrayList<Int>()         // titles of the KW1281 blocks received from the tester
     val KwpRequests = ArrayList<IntArray>()   // service data of the KWP frames received
+    @Volatile var KwpFaultsCleared = false    // KWP: service 14 was accepted, so 18 now answers "none stored"
+    @Volatile var KwpFaultsRead = 0           // KWP: how many times service 18 was asked
     val BaudHistory = ArrayList<Int>()
     @Volatile var DtrOn = false
     @Volatile var RtsOn = false
@@ -164,7 +167,7 @@ class SimulatedKw1281Ecu : SerialTransport {
         val oddParity = ones % 2 == 1
         val kind = if (WakeScript.isEmpty()) Wake.KW1281 else WakeScript.removeFirst()
         WakeLog.add("address ${"%02X".format(addr)} parity ${if (oddParity) "odd" else "even"} baud $baudRate answer $kind")
-        if (addr != 0x01) { ProtocolErrors.add("5-baud: address ${"%02X".format(addr)} instead of 01"); return }
+        if (addr != Address) { ProtocolErrors.add("5-baud: address ${"%02X".format(addr)} instead of ${"%02X".format(Address)}"); return }
         if (!oddParity) ProtocolErrors.add("5-baud: parity is not odd (SlowInit(.., evenParity=false))")
         if (Silent) return
         val expected = if (kind == Wake.KW1281) ExpectedKw1281Baud else ExpectedKwpBaud
@@ -212,7 +215,7 @@ class SimulatedKw1281Ecu : SerialTransport {
                     queue.addAll(identBlocks())
                     sendQueued(30.0)
                 } else {
-                    enqueue(0xFE, 30.0)               // KWP2000: the inverted address
+                    enqueue(Address.inv() and 0xFF, 30.0)   // KWP2000: the inverted address
                     startKwp()
                 }
             }
@@ -388,7 +391,7 @@ class SimulatedKw1281Ecu : SerialTransport {
         var sum = 0
         for (i in 0 until frame.size - 1) sum = (sum + frame[i]) and 0xFF
         if (sum != frame[frame.size - 1]) { ProtocolErrors.add("KWP checksum"); return }
-        if (frame[1] != 0x01 || frame[2] != 0xF1) ProtocolErrors.add("KWP addresses ${"%02X".format(frame[1])} ${"%02X".format(frame[2])}")
+        if (frame[1] != Address || frame[2] != 0xF1) ProtocolErrors.add("KWP addresses ${"%02X".format(frame[1])} ${"%02X".format(frame[2])}")
         val data = IntArray(n) { frame[hdr + it] }
         KwpRequests.add(data)
         kwpService(data)
@@ -396,7 +399,7 @@ class SimulatedKw1281Ecu : SerialTransport {
 
     private fun kwpSend(vararg data: Int) {
         val f = ArrayList<Int>()
-        f.add(0x80 or data.size); f.add(0xF1); f.add(0x01)
+        f.add(0x80 or data.size); f.add(0xF1); f.add(Address)
         for (x in data) f.add(x and 0xFF)
         var sum = 0
         for (x in f) sum = (sum + x) and 0xFF
@@ -424,6 +427,13 @@ class SimulatedKw1281Ecu : SerialTransport {
                     kwpSend(*(intArrayOf(0x61, d[1]) + padded))
                 }
             }
+            // readDiagnosticTroubleCodesByStatus: 58 <count> then one 3-byte record per code, padded with zeros
+            0x18 -> {
+                KwpFaultsRead++
+                if (KwpFaultsCleared) kwpSend(0x58, 0x00, 0x00, 0x00, 0x00)
+                else kwpSend(0x58, 0x02, 0x02, 0x01, 0x2F, 0x12, 0x34, 0x24, 0x00, 0x00, 0x00)
+            }
+            0x14 -> { KwpFaultsCleared = true; kwpSend(0x54) }
             0x3E -> kwpSend(0x7E)
             else -> kwpSend(0x7F, d[0], 0x11)
         }

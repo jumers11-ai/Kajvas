@@ -198,6 +198,12 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 "Uruchom odczyt na ekranie „Na żywo” i wybierz bloki ręcznie."
             return
         }
+        // Osie mapy to parametry silnika, więc ślad na żywo zawsze idzie ze sterownika 01 — gdyby wybrany był
+        // inny, odczyt oddałby wielkości, które z tą mapą nie mają nic wspólnego.
+        if (!state.isEngineModule) {
+            state.setModuleAddress(vagsuite.kline.EcuModules.EngineAddress)
+            state.logLine("Ślad na mapie: przełączono na sterownik 01 — silnik.")
+        }
         traceOn = true
         val started = LiveSession.start(
             state,
