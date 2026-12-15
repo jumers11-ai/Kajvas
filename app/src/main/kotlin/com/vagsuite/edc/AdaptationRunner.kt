@@ -27,6 +27,7 @@ object AdaptationRunner {
      * @return komunikat, gdy startu nie da się zlecić, albo null gdy poszedł.
      */
     fun start(state: AppState, context: Context): String? {
+        state.rawKLineProblem("Adaptacje")?.let { return it }
         if (state.adaptSession != null) return "Sesja adaptacji już trwa."
         // Jeden kabel, jedna sesja: odczyt na żywo trzyma go dla siebie.
         if (state.liveReader != null) return "Trwa odczyt na żywo — najpierw go zatrzymaj."

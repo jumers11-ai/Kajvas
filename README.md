@@ -31,6 +31,19 @@ eksperyment, na sterowniku, który możesz stracić, i nie zapisuj, dopóki odcz
 
 ## Co potrafi
 
+### Interfejsy
+
+Aplikacja obsługuje dwa światy sprzętu i warto wiedzieć, czym się różnią, bo to różnica w budowie, a nie w oprogramowaniu:
+
+| Interfejs | Podłączenie | Co potrafi |
+| --- | --- | --- |
+| **Kabel KKL** (FTDI, CH340, CP210x, PL2303) | USB-OTG | **Wszystko**: bloki pomiarowe VAG-a, pamięć błędów sterowników, adaptacje, tryb podstawowy, odczyt i zapis wsadu. Kabel nie ma własnego procesora protokołu — cały protokół prowadzi aplikacja, więc możliwy jest KW1281 z potwierdzaniem bajt po bajcie. |
+| **ELM327** | USB, Bluetooth, Bluetooth LE, Wi-Fi | **Tylko generyczne OBD-II.** ELM327 jest interpreterem: sam rozmawia z autem i nie udostępnia pojedynczych bajtów K-line, więc KW1281 jest przez niego niewykonalny — i żadne oprogramowanie tego nie obejdzie. |
+
+Interfejsów Ross-Tech (HEX-V2, HEX-NET) użyć się nie da: producent podaje, że nie potrafią pracować jako zwykła przelotka szeregowa i nie współpracują z oprogramowaniem innym niż VCDS.
+
+Wybrany interfejs jest wspólny dla całej aplikacji, a ekrany wymagające kabla KKL mówią wprost, czego brakuje, zamiast milczeć albo próbować i zawieść w połowie. Zapis wsadu jest przez interpreter zablokowany twardo.
+
 | Ekran | Co dostajesz |
 |---|---|
 | **Wsad** | Otwarcie wsadu EDC15P 512 KB (`.bin`), numery Bosch / części / oprogramowania, liczba znalezionych map i bloków kodu, sprawdzanie i poprawianie sum kontrolnych, nałożenie i zdjęcie **łatki szybkiej diagnostyki** oraz **poprawki gorącego startu**, zapis do nowego pliku, cofanie i ponawianie. |
@@ -40,6 +53,7 @@ eksperyment, na sterowniku, który możesz stracić, i nie zapisuj, dopóki odcz
 | **Pamięć błędów** | Odczyt i kasowanie zapisanych kodów błędów **tego samego wybranego sterownika**, w notacji VCDS: numer kodu, typ błędu i oznaczenie błędu sporadycznego. Po skasowaniu aplikacja od razu pokazuje, co wróciło — czyli które usterki występują teraz, a nie są pamiątką po czymś, co minęło. Opisów słownych nie ma celowo: ich źródłem są pliki etykiet VCDS, których ta aplikacja nie zawiera. Sterowniki mówiące KWP2000 obsługiwane są usługami 18 i 14; tam bajt statusu pokazywany jest surowo, bo jego bity znaczą co innego niż w KW1281. |
 | **Adaptacje** | Kanały adaptacyjne wybranego sterownika: odczyt kanału, **próba wartości bez zapisu** (blok 22 — sterownik pracuje z nią tylko do końca sesji) i zapis na stałe (blok 2A), z logowaniem (blok 2B) dla kanałów, które go wymagają. Zapis wymaga wcześniejszego odczytu kanału, idzie przez potwierdzenie pokazujące starą i nową wartość, a po nim następuje odczyt kontrolny. Każda zmiana trafia do **trwałego dziennika** razem ze starą wartością — to jest to, czym da się ją cofnąć. Gdy sesja przerwie się między wysłaniem zapisu a potwierdzeniem, aplikacja mówi wprost, że wynik jest nieznany, zamiast zgadywać. Znaczeń kanałów i ich zakresów aplikacja nie podaje: są w plikach etykiet VCDS, których nie zawiera. |
 | **Tryb podstawowy** | Przełącznik na ekranie „Na żywo": grupy czytane są blokiem 28 zamiast 29, czyli sterownik **wykonuje** procedurę przypisaną do grupy (pomiar ilości wtrysku, ruch zaworu EGR, sterowanie doładowaniem). Włączenie przez potwierdzenie, w trakcie widoczny czerwony baner, tryb kończy się wraz z zatrzymaniem odczytu. |
+| **OBD-II** | Generyczne OBD-II przez interfejs typu **ELM327** — po USB, Bluetoothie, Bluetoothie LE albo Wi-Fi. Dane na żywo z parametrów zgłoszonych przez sterownik (wzory z normy SAE J1979), kody usterek zapisane, oczekujące i trwałe, kasowanie kodów i odczyt VIN. Działa na każdym aucie z gniazdem OBD-II, niezależnie od marki. Osobny ekran, bo to inny system numeracji kodów niż pięciocyfrowe kody VAG-a. |
 | **Sterownik** | Odczyt całych 512 KB i zapis wsadu z powrotem przez KWP2000 z loaderem w RAM-ie, z wyborem wariantu i prędkości, zapisem sektorowym lub pełnym, weryfikacją i trybem awaryjnym. |
 | **Narzędzia** | Podgląd i edytor szesnastkowy, przeglądarka logów VCDS (wykres, statystyki kanałów, kursor czasu i sterowanie śladem na mapie), kalkulator EOI, ekstrapolacja czasów wtrysku, dekoder VIN, edytor ukrytych map. |
 

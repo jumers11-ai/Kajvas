@@ -34,6 +34,11 @@ object LiveSession {
         if (groups.isEmpty()) return false
         // Na kablu jest jedna sesja, a w sesji adaptacji może właśnie iść zapis do sterownika. Odmowa z
         // komunikatem, nigdy ciche przerwanie tamtej sesji.
+        // Interpreter OBD-II nie poprowadzi bloków pomiarowych VAG-a — i nie da się tego obejść programowo.
+        state.rawKLineProblem("Odczyt bloków pomiarowych")?.let { problem ->
+            state.logLine(problem, error = true)
+            return false
+        }
         if (state.adaptSession != null) {
             state.logLine(
                 "Trwa sesja adaptacji — najpierw ją zamknij, zanim zaczniesz odczyt na żywo.",

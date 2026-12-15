@@ -28,6 +28,7 @@ sealed interface Screen {
     data object LogViewer : Screen
     data object Faults : Screen
     data object Adaptation : Screen
+    data object Obd : Screen
     data object Tools : Screen
     data class Hex(val address: Int) : Screen
 }
@@ -440,6 +441,15 @@ class AppState(app: Application) : AndroidViewModel(app) {
             )
         }
         n = 0
+        while (n++ < 200) {
+            val line = obdLines.poll() ?: break
+            logLine(
+                line,
+                error = listOf("nie udało", "błąd", "ERROR", "UNABLE", "zakończone")
+                    .any { line.contains(it, ignoreCase = true) },
+            )
+        }
+        n = 0
         while (n++ < 50) {
             val change = adaptChanges.poll() ?: break
             addAdaptChange(change)
@@ -488,6 +498,77 @@ class AppState(app: Application) : AndroidViewModel(app) {
         a?.Stop()
         super.onCleared()
     }
+
+    // ------------------------------------------------------------------ interfejs diagnostyczny
+    /**
+     * Którym interfejsem aplikacja rozmawia z autem.
+     *
+     * Wybór nie jest kosmetyczny: kabel KKL przepuszcza surowe bajty K-line i dzięki temu możliwe są firmowe
+     * funkcje VAG-a, a ELM327 jest interpreterem i udostępnia wyłącznie OBD-II. Ekrany pytają o to [InterfaceLimits],
+     * zamiast każdy decydować po swojemu.
+     */
+    var interfaceKind: vagsuite.io.InterfaceKind by mutableStateOf(
+        vagsuite.io.InterfaceKind.byName(prefs.getString("interfaceKind", null)),
+    )
+        private set
+
+    @JvmName("applyInterfaceKind")
+    fun setInterfaceKind(kind: vagsuite.io.InterfaceKind) {
+        if (kind == interfaceKind) return
+        interfaceKind = kind
+        prefs.edit().putString("interfaceKind", kind.name).apply()
+    }
+
+    /** Adres wybranego adaptera Bluetooth (osobno dla klasycznego i LE, bo to bywa inny sprzęt). */
+    var btAddress: String by mutableStateOf(prefs.getString("btAddress", "") ?: "")
+        private set
+
+    @JvmName("applyBtAddress")
+    fun setBtAddress(v: String) {
+        btAddress = v
+        prefs.edit().putString("btAddress", v).apply()
+    }
+
+    var bleAddress: String by mutableStateOf(prefs.getString("bleAddress", "") ?: "")
+        private set
+
+    @JvmName("applyBleAddress")
+    fun setBleAddress(v: String) {
+        bleAddress = v
+        prefs.edit().putString("bleAddress", v).apply()
+    }
+
+    /** Adres adaptera Wi-Fi w postaci „host:port". */
+    var wifiAddress: String by mutableStateOf(
+        prefs.getString(
+            "wifiAddress",
+            com.vagsuite.edc.net.InterfaceConnector.DefaultWifiHost + ":" +
+                com.vagsuite.edc.net.InterfaceConnector.DefaultWifiPort,
+        ) ?: "",
+    )
+        private set
+
+    @JvmName("applyWifiAddress")
+    fun setWifiAddress(v: String) {
+        wifiAddress = v
+        prefs.edit().putString("wifiAddress", v).apply()
+    }
+
+    /** Adres przekazywany [com.vagsuite.edc.net.InterfaceConnector] dla bieżącego interfejsu. */
+    val interfaceAddress: String
+        get() = when (interfaceKind.transport) {
+            vagsuite.io.InterfaceKind.Transport.BluetoothSpp -> btAddress
+            vagsuite.io.InterfaceKind.Transport.BluetoothLe -> bleAddress
+            vagsuite.io.InterfaceKind.Transport.Wifi -> wifiAddress
+            vagsuite.io.InterfaceKind.Transport.Usb -> ""
+        }
+
+    /**
+     * Powód, dla którego czynność wymagająca kabla KKL nie przejdzie przez wybrany interfejs — albo null.
+     * Wywoływane przez każdy ekran, który dotyka protokołów VAG-a.
+     */
+    fun rawKLineProblem(what: String): String? =
+        vagsuite.io.InterfaceLimits.needsRawKLine(interfaceKind, what)
 
     // ------------------------------------------------------------------ adaptacje
     /**
@@ -559,6 +640,9 @@ class AppState(app: Application) : AndroidViewModel(app) {
         loginCode = v
         prefs.edit().putString("loginCode", v).apply()
     }
+
+    /** Kolejka komunikatów z wątku sesji OBD-II; opróżniana w [drainLiveLines]. */
+    val obdLines: java.util.concurrent.ConcurrentLinkedQueue<String> = java.util.concurrent.ConcurrentLinkedQueue()
 
     /** Kolejka komunikatów z wątku sesji adaptacji; opróżniana w [drainLiveLines]. */
     val adaptLines: java.util.concurrent.ConcurrentLinkedQueue<String> = java.util.concurrent.ConcurrentLinkedQueue()

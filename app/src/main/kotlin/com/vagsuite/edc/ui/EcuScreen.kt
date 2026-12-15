@@ -228,6 +228,11 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
             // Ask for the cable's permission first. Besides being needed to open the port, the call itself is
             // what lets a connectedDevice foreground service start on Android 14+; without it the service below
             // is refused and the job would fail with a message about notifications instead of about the cable.
+            // Twarda blokada: odczyt i zapis wsadu idą loaderem w RAM-ie sterownika, z własnym taktowaniem i
+            // surowymi bajtami. Interpreter OBD-II nie ma jak tego przepuścić, a próba zapisu przez niego
+            // skończyłaby się przerwaniem w połowie kasowania pamięci — czyli sterownikiem do wyjęcia.
+            vagsuite.io.InterfaceLimits.needsRawKLine(state.interfaceKind, "Odczyt i zapis wsadu")
+                ?.let { throw java.io.IOException(it) }
             UsbConnector.ensurePermission(context, deviceIndex = j.deviceIndex)?.let { throw java.io.IOException(it) }
             val problem = KeepAliveService.startAndAwait(context, keepAliveText)
             if (problem != null) {

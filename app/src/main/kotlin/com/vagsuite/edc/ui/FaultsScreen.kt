@@ -54,6 +54,13 @@ fun FaultsScreen(state: AppState) {
             state.toast = "Najpierw zatrzymaj odczyt na żywo — na kablu może być tylko jedna sesja."
             return
         }
+        // Pamięć błędów sterowników to protokoły VAG-a. Kody OBD-II, które czyta ELM327, to inny system
+        // numeracji i inny zakres — są na osobnym ekranie, żeby nie podawać jednych za drugie.
+        state.rawKLineProblem("Pamięć błędów sterownika")?.let { problem ->
+            state.logLine(problem, error = true)
+            state.toast = problem
+            return
+        }
         state.runJob(if (clear) "Kasowanie błędów…" else "Odczyt błędów…") {
             // Ta sama kolejność co przy odczycie na żywo: uprawnienie USB (na Androidzie 14+ warunek
             // uruchomienia usługi pierwszoplanowej), potem usługa, i dopiero wtedy kabel.

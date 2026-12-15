@@ -108,6 +108,23 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             }
         }
 
+        InterfaceCard(state, busy = LiveBus.running)
+
+        if (!state.interfaceKind.rawKLine) {
+            SectionCard("Ten ekran wymaga kabla KKL", accent = WarnAmber) {
+                Text(
+                    "Wybrany jest ${state.interfaceKind.label} — interpreter OBD-II. Bloki pomiarowe VAG-a, " +
+                        "pamięć błędów sterowników, adaptacje i wsad potrzebują kabla przepuszczającego surowe " +
+                        "bajty K-line. Generyczne dane i kody P są na ekranie OBD-II.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedButton(
+                    onClick = { state.goRoot(Screen.Obd) },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { Text("Przejdź do OBD-II", style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+
         ModuleCard(state)
 
         if (state.basicSetting && LiveBus.running) {
@@ -253,6 +270,9 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                 }
                 OutlinedButton(onClick = { state.goRoot(Screen.Adaptation) }) {
                     Text("Adaptacje", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(onClick = { state.goRoot(Screen.Obd) }) {
+                    Text("OBD-II", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
