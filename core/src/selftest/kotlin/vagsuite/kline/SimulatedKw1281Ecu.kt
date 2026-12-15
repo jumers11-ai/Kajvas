@@ -1,0 +1,431 @@
+// A simulated VAG EDC15 ECU behind a KKL cable, as a SerialTransport, for the K-line self-test.
+//
+//  * 5-baud wake-up: the address is decoded from the TIMING of setBreak() transitions (200 ms per bit, sampled in the
+//    middle of each bit; start bit, 7 data bits LSB first, parity bit), then the ECU answers like a real one:
+//    sync 55 (250 ms after the stop bit starts), keyword bytes, waits for the inverted KB2.
+//  * KW1281 block protocol (ECU sends a byte, tester answers its complement, last byte 03 unacknowledged; the
+//    tester's blocks are acknowledged byte by byte the same way), block counter checked on every tester block.
+//    Blocks: ident (00 -> F6 ... then ACK), ACK/KeepAlive (09), measuring group (29 -> E7 with 4 triplets, 0A = NAK),
+//    fault codes (07 / 05 -> FC ... ACK), ReadRam (01), custom fast read memory (30), EndOutput (06).
+//    Fast group 96 of the "fastdiag" patch: standard, streamed (option C) and continuous (option 3) answers.
+//  * KWP2000 (ISO 14230): fast init pulse (25 ms low / 25 ms high) or 5-baud + keyword 2031, then framed requests
+//    (format byte, target, source, data, checksum): 81 / 82 / 10 / 1A / 21 / 3E, with a pending answer (7F 21 78).
+//    The P3 (55 ms between requests) and P4 (5 ms between request bytes) timings of the tester are checked.
+//  * Cable echo of every byte written (switchable), a silent mode, a wrong-baud mode.
+package vagsuite.kline
+
+import vagsuite.io.Parity
+import vagsuite.io.SerialTimeoutException
+import vagsuite.io.SerialTransport
+
+class SimulatedKw1281Ecu : SerialTransport {
+    enum class Wake { KW1281, KWP2031 }
+
+    private enum class St { IDLE, WAIT_INV, KW_TX, KW_RX, KWP }
+
+    // ------------------------------------------------------------------ configuration (set by the test)
+    @Volatile var Echo = true
+    @Volatile var Silent = false              // the ECU says nothing (the cable still echoes)
+    @Volatile var Streamed = false            // fast group 96 answers without waiting for complements (option C)
+    @Volatile var Continuous = false          // ... and answers again by itself until (counter & 0x3E) == 0 (option 3)
+    @Volatile var Patched = true              // group 96 and block 30 exist
+    @Volatile var RamAnswers = false          // block 01 answers FE (else NAK 0A)
+    @Volatile var FastDataLength = 26         // payload bytes of group 96 (13 words in fastdiag_vars.txt)
+    @Volatile var RejectSession89 = false     // KWP: 10 89 refused (7F 10 12), 10 81 accepted
+    @Volatile var PendingOnGroup2 = false     // KWP: 21 02 first answers 7F 21 78 (response pending)
+    @Volatile var GapCheck = true             // KWP: count P3 / P4 violations
+    @Volatile var CorruptComplement = false   // KW1281: the next complement the ECU sends is wrong
+    @Volatile var ExpectedKw1281Baud = 9600
+    @Volatile var ExpectedKwpBaud = 10400
+    val WakeScript = java.util.ArrayDeque<Wake>()   // answers of the successive wake-ups (default: KW1281)
+
+    // ------------------------------------------------------------------ observations
+    val ProtocolErrors = ArrayList<String>()
+    val WakeLog = ArrayList<String>()
+    val TitlesSeen = ArrayList<Int>()         // titles of the KW1281 blocks received from the tester
+    val KwpRequests = ArrayList<IntArray>()   // service data of the KWP frames received
+    val BaudHistory = ArrayList<Int>()
+    @Volatile var DtrOn = false
+    @Volatile var RtsOn = false
+    @Volatile var CloseCount = 0
+    @Volatile var TesterBytes = 0
+    @Volatile var P3Violations = 0
+    @Volatile var GapViolations = 0
+    @Volatile var MinKwpGapMs = Double.MAX_VALUE
+    @Volatile var AnswerCount = 0             // fast group answers produced
+    @Volatile var SessionEnded = false        // 06 EndOutput or 82 StopCommunication received
+    @Volatile var FastInitSeen = false
+
+    // ------------------------------------------------------------------ SerialTransport
+    override val portName: String = "SIM"
+    @Volatile override var readTimeout: Int = 1000
+    @Volatile override var writeTimeout: Int = 1000
+    override var baudRate: Int = 0
+        set(value) { field = value; BaudHistory.add(value) }
+
+    override fun setParity(parity: Parity) {}
+    override fun setDtr(on: Boolean) { DtrOn = on }
+    override fun setRts(on: Boolean) { RtsOn = on }
+    override fun close() { CloseCount++ }
+
+    // ------------------------------------------------------------------ receive queue (what the PC reads)
+    private class Rx(val readyAt: Long, val value: Int)
+    private val rx = java.util.ArrayDeque<Rx>()
+    private var lastReady = 0L
+
+    private fun enqueue(b: Int, delayMs: Double = 0.0) {
+        val t = maxOf(System.nanoTime() + (delayMs * 1e6).toLong(), lastReady)
+        lastReady = t
+        rx.addLast(Rx(t, b and 0xFF))
+    }
+
+    private fun sleepUntil(t: Long) {
+        while (true) {
+            val rem = t - System.nanoTime()
+            if (rem <= 0) return
+            if (rem > 2_000_000L) Thread.sleep(1) else Thread.yield()
+        }
+    }
+
+    override fun readByte(): Int {
+        val deadline = System.nanoTime() + readTimeout * 1_000_000L
+        while (true) {
+            val head = rx.peekFirst()
+            val now = System.nanoTime()
+            if (head != null && head.readyAt <= now) { rx.removeFirst(); return head.value }
+            if (head == null || head.readyAt > deadline) {
+                sleepUntil(deadline)
+                throw SerialTimeoutException()
+            }
+            sleepUntil(head.readyAt)
+        }
+    }
+
+    override fun clearReceiveBuffer() {
+        val now = System.nanoTime()
+        while (true) {
+            val head = rx.peekFirst() ?: return
+            if (head.readyAt > now) return
+            rx.removeFirst()
+        }
+    }
+
+    override fun write(bytes: ByteArray, offset: Int, length: Int) {
+        for (i in offset until offset + length) {
+            val c = bytes[i].toInt() and 0xFF
+            TesterBytes++
+            if (Echo) enqueue(c)
+            if (!Silent) feed(c)
+        }
+    }
+
+    // ------------------------------------------------------------------ the break line: 5-baud and fast init
+    private var initActive = false
+    private var initStart = 0L
+    private val edges = ArrayList<LongArray>()          // [time, on]
+
+    override fun setBreak(on: Boolean) {
+        val now = System.nanoTime()
+        if (on && !initActive) {
+            initActive = true
+            initStart = now
+            edges.clear()
+        }
+        if (!initActive) return
+        edges.add(longArrayOf(now, if (on) 1L else 0L))
+        if (!on) {
+            val el = (now - initStart) / 1e6
+            if (el in 15.0..45.0) {                    // 25 ms low pulse: ISO 14230 fast init
+                initActive = false
+                FastInitSeen = true
+                if (!Silent) startKwp()
+            } else if (el >= 1700.0) {                 // end of the 9th bit (parity): the stop bit starts
+                initActive = false
+                decodeAddress(now)
+            }
+        }
+    }
+
+    private fun lowAt(t: Long): Boolean {
+        var state = false
+        for (e in edges) if (e[0] <= t) state = e[1] == 1L
+        return state
+    }
+
+    private fun decodeAddress(stopStart: Long) {
+        // sample the middle of the 9 bits: start, 7 data bits LSB first, parity
+        val bit = BooleanArray(9)
+        for (k in 0 until 9) bit[k] = !lowAt(initStart + (k * 200L + 100L) * 1_000_000L)    // true = line high = 1
+        if (bit[0]) ProtocolErrors.add("5-baud: start bit is not low")
+        var addr = 0
+        var ones = 0
+        for (k in 0 until 7) if (bit[1 + k]) { addr = addr or (1 shl k); ones++ }
+        if (bit[8]) ones++
+        val oddParity = ones % 2 == 1
+        val kind = if (WakeScript.isEmpty()) Wake.KW1281 else WakeScript.removeFirst()
+        WakeLog.add("address ${"%02X".format(addr)} parity ${if (oddParity) "odd" else "even"} baud $baudRate answer $kind")
+        if (addr != 0x01) { ProtocolErrors.add("5-baud: address ${"%02X".format(addr)} instead of 01"); return }
+        if (!oddParity) ProtocolErrors.add("5-baud: parity is not odd (SlowInit(.., evenParity=false))")
+        if (Silent) return
+        val expected = if (kind == Wake.KW1281) ExpectedKw1281Baud else ExpectedKwpBaud
+        lastCounter = 0
+        SessionEnded = false
+        queue.clear()
+        if (baudRate != expected) {
+            // another speed: the tester sees garbage instead of 55
+            enqueue(0x80, 250.0)
+            st = St.IDLE
+            return
+        }
+        enqueue(0x55, 250.0)
+        if (kind == Wake.KW1281) { enqueue(0x01, 5.0); enqueue(0x8A, 5.0) }       // KW1281
+        else { enqueue(0xEF, 5.0); enqueue(0x8F, 5.0) }                           // KW2031
+        kb2 = if (kind == Wake.KW1281) 0x8A else 0x8F
+        wakeKind = kind
+        st = St.WAIT_INV
+    }
+
+    private fun startKwp() {
+        st = St.KWP
+        kwpBuf.clear()
+        lastResponseNs = 0L
+        SessionEnded = false
+    }
+
+    // ------------------------------------------------------------------ ECU state machine
+    private var st = St.IDLE
+    private var wakeKind = Wake.KW1281
+    private var kb2 = 0
+    private var lastCounter = 0
+    private var txBlock = ByteArray(0)
+    private var txIdx = 0
+    private val rxBuf = ArrayList<Int>()
+    private val queue = java.util.ArrayDeque<Pair<Int, ByteArray>>()   // blocks to send after each tester ACK
+
+    private fun feed(c: Int) {
+        when (st) {
+            St.IDLE -> {}
+            St.WAIT_INV -> {
+                if (c != (kb2.inv() and 0xFF)) ProtocolErrors.add("inverted KB2 ${"%02X".format(c)}")
+                if (wakeKind == Wake.KW1281) {
+                    queue.clear()
+                    queue.addAll(identBlocks())
+                    sendQueued(30.0)
+                } else {
+                    enqueue(0xFE, 30.0)               // KWP2000: the inverted address
+                    startKwp()
+                }
+            }
+            St.KW_TX -> {
+                val expect = txBlock[txIdx - 1].toInt().inv() and 0xFF
+                if (c != expect) ProtocolErrors.add("complement ${"%02X".format(c)} instead of ${"%02X".format(expect)} at byte $txIdx")
+                enqueue(txBlock[txIdx].toInt() and 0xFF)
+                if (txIdx == txBlock.size - 1) { st = St.KW_RX; rxBuf.clear() } else txIdx++
+            }
+            St.KW_RX -> {
+                rxBuf.add(c)
+                val idx = rxBuf.size - 1
+                val len = rxBuf[0]
+                if (idx < len) {
+                    var comp = c.inv() and 0xFF
+                    if (CorruptComplement && idx == 2) { comp = comp xor 0x01; CorruptComplement = false }
+                    enqueue(comp)
+                } else {
+                    val body = rxBuf.subList(1, rxBuf.size).toList()
+                    rxBuf.clear()
+                    processBlock(body)
+                }
+            }
+            St.KWP -> feedKwp(c)
+        }
+    }
+
+    private fun sendBlock(title: Int, data: ByteArray, streamed: Boolean = false, firstDelayMs: Double = 0.0): Int {
+        lastCounter = (lastCounter + 1) and 0xFF
+        val blk = ByteArray(data.size + 4)
+        blk[0] = (data.size + 3).toByte()
+        blk[1] = lastCounter.toByte()
+        blk[2] = title.toByte()
+        System.arraycopy(data, 0, blk, 3, data.size)
+        blk[blk.size - 1] = 0x03
+        if (streamed) {
+            for ((i, b) in blk.withIndex()) enqueue(b.toInt() and 0xFF, if (i == 0) firstDelayMs else 0.0)
+            st = St.KW_RX
+            rxBuf.clear()
+        } else {
+            txBlock = blk
+            txIdx = 1
+            enqueue(blk[0].toInt() and 0xFF, firstDelayMs)
+            st = St.KW_TX
+        }
+        return lastCounter
+    }
+
+    private fun sendQueued(firstDelayMs: Double = 0.0) {
+        val (t, d) = queue.removeFirst()
+        sendBlock(t, d, false, firstDelayMs)
+    }
+
+    private fun identBlocks(): List<Pair<Int, ByteArray>> = listOf(
+        0xF6 to "038906019EP".toByteArray(Charsets.ISO_8859_1),
+        0xF6 to "R4 2.0l EDC  G000SG".toByteArray(Charsets.ISO_8859_1),
+        0xF6 to " 0026 ".toByteArray(Charsets.ISO_8859_1),
+        0xF6 to byteArrayOf(0x01, 0x02, 0x41)                       // the binary coding block
+    )
+
+    fun GroupTriplets(g: Int): IntArray? = when (g) {
+        1 -> intArrayOf(0x01, 100, 31, 0x21, 200, 50, 0x22, 100, 148, 0x05, 10, 120)
+        2 -> intArrayOf(0x01, 100, 35, 0x06, 100, 140, 0x07, 100, 50, 0x12, 100, 25)
+        3 -> intArrayOf(0x04, 10, 137, 0x17, 128, 64, 0x27, 100, 128, 0x31, 10, 40)
+        else -> null
+    }
+
+    /** Raw RAM words of group 96, in the order of fastdiag_vars.txt (little endian on the line). */
+    val FastRaw = intArrayOf(3200, 300, 800, 4000, 5000, 1020, 1016, 2000, 1000, 2200, 400, 2100, 2000)
+
+    private fun fastData(): ByteArray {
+        val d = ByteArray(FastDataLength)
+        val raw = FastRaw.copyOf()
+        raw[0] = 3000 + (AnswerCount % 1000)               // the engine speed word moves with every answer
+        AnswerCount++
+        for (i in 0 until FastDataLength) {
+            val w = raw.getOrElse(i / 2) { 0 }
+            d[i] = (if (i % 2 == 0) w and 0xFF else (w shr 8) and 0xFF).toByte()
+        }
+        return d
+    }
+
+    fun RamByte(addr: Int): Int = (addr * 7 + 13) and 0xFF
+
+    private fun processBlock(body: List<Int>) {
+        val counter = body[0]
+        val title = body[1]
+        val data = ByteArray(body.size - 3) { body[2 + it].toByte() }
+        if (body[body.size - 1] != 0x03) ProtocolErrors.add("block does not end with 03")
+        if (counter != ((lastCounter + 1) and 0xFF)) ProtocolErrors.add("tester counter ${"%02X".format(counter)} after ${"%02X".format(lastCounter)}")
+        lastCounter = counter
+        TitlesSeen.add(title)
+        when (title) {
+            0x00 -> { queue.clear(); queue.addAll(identBlocks()); sendQueued() }
+            0x09 -> if (queue.isNotEmpty()) sendQueued() else sendBlock(0x09, ByteArray(0))
+            0x29 -> {
+                val g = data[0].toInt() and 0xFF
+                val t = GroupTriplets(g)
+                if (t != null) sendBlock(0xE7, ByteArray(t.size) { t[it].toByte() })
+                else if (g == 96 && Patched) sendFast()
+                else sendBlock(0x0A, ByteArray(0))
+            }
+            0x07, 0x05 -> {
+                queue.clear()
+                queue.add(0xFC to byteArrayOf(0x02, 0x01, 0x23, 0x12, 0x34, 0x91.toByte()))
+                queue.add(0xFC to byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0x88.toByte()))
+                sendQueued()
+            }
+            0x01 -> {
+                if (RamAnswers) {
+                    val n = data[0].toInt() and 0xFF
+                    val a = ((data[1].toInt() and 0xFF) shl 8) or (data[2].toInt() and 0xFF)
+                    sendBlock(0xFE, ByteArray(n) { RamByte(a + it).toByte() })
+                } else sendBlock(0x0A, ByteArray(0))
+            }
+            0x30 -> {
+                if (Patched) {
+                    val a = (data[0].toInt() and 0xFF) or ((data[1].toInt() and 0xFF) shl 8)
+                    val n = data[2].toInt() and 0xFF
+                    sendBlock(0x30, ByteArray(n + 1) { if (it == 0) 0 else RamByte(a + it - 1).toByte() })
+                } else sendBlock(0x0A, ByteArray(0))
+            }
+            0x06 -> { SessionEnded = true; st = St.IDLE }
+            else -> sendBlock(0x0A, ByteArray(0))
+        }
+    }
+
+    private fun sendFast() {
+        var k = sendBlock(0xE7, fastData(), streamed = Streamed)
+        if (Streamed && Continuous) {
+            var delay = 2.0
+            while ((k and 0x3E) != 0) {                    // the ECU answers again by itself
+                lastCounter = (lastCounter + 1) and 0xFF
+                k = lastCounter
+                val d = fastData()
+                val blk = ByteArray(d.size + 4)
+                blk[0] = (d.size + 3).toByte(); blk[1] = k.toByte(); blk[2] = 0xE7.toByte()
+                System.arraycopy(d, 0, blk, 3, d.size)
+                blk[blk.size - 1] = 0x03
+                for ((i, b) in blk.withIndex()) enqueue(b.toInt() and 0xFF, if (i == 0) delay else 0.0)
+                delay += 2.0
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ KWP2000
+    private val kwpBuf = ArrayList<Int>()
+    private var lastKwpByteNs = 0L
+    private var lastResponseNs = 0L
+
+    private fun feedKwp(c: Int) {
+        val now = System.nanoTime()
+        if (kwpBuf.isNotEmpty()) {
+            val gap = (now - lastKwpByteNs) / 1e6
+            if (gap < MinKwpGapMs) MinKwpGapMs = gap
+            if (GapCheck && gap < 3.0) GapViolations++
+        } else if (GapCheck && lastResponseNs != 0L && (now - lastResponseNs) / 1e6 < 54.0) {
+            P3Violations++
+        }
+        lastKwpByteNs = now
+        kwpBuf.add(c)
+        val fmt = kwpBuf[0]
+        var hdr = 3
+        var n = fmt and 0x3F
+        if ((fmt and 0xC0) == 0) { ProtocolErrors.add("KWP frame without address"); kwpBuf.clear(); return }
+        if (n == 0) {
+            if (kwpBuf.size < 4) return
+            hdr = 4; n = kwpBuf[3]
+        }
+        if (kwpBuf.size < hdr + n + 1) return
+        val frame = kwpBuf.toList()
+        kwpBuf.clear()
+        var sum = 0
+        for (i in 0 until frame.size - 1) sum = (sum + frame[i]) and 0xFF
+        if (sum != frame[frame.size - 1]) { ProtocolErrors.add("KWP checksum"); return }
+        if (frame[1] != 0x01 || frame[2] != 0xF1) ProtocolErrors.add("KWP addresses ${"%02X".format(frame[1])} ${"%02X".format(frame[2])}")
+        val data = IntArray(n) { frame[hdr + it] }
+        KwpRequests.add(data)
+        kwpService(data)
+    }
+
+    private fun kwpSend(vararg data: Int) {
+        val f = ArrayList<Int>()
+        f.add(0x80 or data.size); f.add(0xF1); f.add(0x01)
+        for (x in data) f.add(x and 0xFF)
+        var sum = 0
+        for (x in f) sum = (sum + x) and 0xFF
+        f.add(sum)
+        for (x in f) enqueue(x)
+        lastResponseNs = System.nanoTime()
+    }
+
+    private fun kwpService(d: IntArray) {
+        when (d[0]) {
+            0x81 -> kwpSend(0xC1, 0xEF, 0x8F)
+            0x82 -> { kwpSend(0xC2); SessionEnded = true; st = St.IDLE }
+            0x10 -> if (d[1] == 0x89 && RejectSession89) kwpSend(0x7F, 0x10, 0x12) else kwpSend(0x50, d[1])
+            0x1A -> when (d[1]) {
+                0x9B -> kwpSend(*(intArrayOf(0x5A, 0x9B) + "038906019EP EDC15 R4 2.0l".map { it.code }))
+                0x9A -> kwpSend(*(intArrayOf(0x5A, 0x9A) + "VAG ECU".map { it.code }))
+                else -> kwpSend(0x7F, 0x1A, 0x12)
+            }
+            0x21 -> {
+                val t = GroupTriplets(d[1])
+                if (t == null) kwpSend(0x7F, 0x21, 0x11)
+                else {
+                    if (PendingOnGroup2 && d[1] == 2) kwpSend(0x7F, 0x21, 0x78)
+                    val padded = t + IntArray(24 - t.size).also { for (i in it.indices step 3) { it[i] = 0x25 } }
+                    kwpSend(*(intArrayOf(0x61, d[1]) + padded))
+                }
+            }
+            0x3E -> kwpSend(0x7E)
+            else -> kwpSend(0x7F, d[0], 0x11)
+        }
+    }
+}

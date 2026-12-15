@@ -1,0 +1,421 @@
+package com.vagsuite.edc
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import vagsuite.map.HiddenMapNames
+import vagsuite.map.TuningCodeBlocks
+import vagsuite.model.SymbolHelper
+import vagsuite.patch.HiddenMaps
+import vagsuite.session.FileSession
+
+/** Where the UI currently is. The app is a single activity with one of these on screen. */
+sealed interface Screen {
+    data object Files : Screen
+    data object MapList : Screen
+    data class MapEditor(val symbolName: String, val address: Long) : Screen
+    data object Live : Screen
+    data object Ecu : Screen
+    data object LogViewer : Screen
+    data object Tools : Screen
+    data class Hex(val address: Int) : Screen
+}
+
+/** A line in the activity log shown at the bottom of the ECU screen and in the live view. */
+class LogLine(val text: String, val error: Boolean = false)
+
+/** How the ECU screen's status line should be coloured (the colours themselves live in the ui package). */
+enum class FlashStatus { Normal, Warn, Ok, Fail }
+
+/**
+ * A question the ECU screen puts to the user. The flash core asks its confirmations through ordinary blocking
+ * callbacks on the K-line thread, so [onAnswer] is what hands the answer back to that parked thread; the screen
+ * also raises its own questions this way. A purely informational warning has no [dismissLabel].
+ */
+class FlashPrompt(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val dismissLabel: String?,
+    val destructive: Boolean,
+    val onAnswer: (Boolean) -> Unit,
+)
+
+/**
+ * Everything about a running (or just finished) ECU flash read/write.
+ *
+ * It lives here, beside the coroutine that runs the job, and NOT in the ECU screen's `remember`, because an
+ * activity recreation (a configuration change the manifest cannot fully cover) rebuilds the screen while the
+ * worker thread keeps flashing: a screen that kept this state in `remember` would come back showing 0 %, no
+ * status, and a Stop button wired to a stop flag the running worker cannot see — during a write that reads as
+ * "the app died" and invites the user to unplug a half-written ECU.
+ *
+ * The queues and atomics are written by the K-line thread; the `mutableStateOf` fields are its mirrors and are
+ * only ever written by the screen's pump on the main thread.
+ */
+class FlashJob {
+    /** Flipped by Stop, polled by the core through its `isStopRequested` callbacks. */
+    val stopRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Log lines and bare "42%" progress lines from the core, drained on the main thread. */
+    val lines = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    /** Questions waiting to be shown; one at a time, oldest first. */
+    val prompts = java.util.concurrent.ConcurrentLinkedQueue<FlashPrompt>()
+
+    /** The checksum-corrected image `onImageCorrected` handed back, picked up by the pump. */
+    val correctedImage = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
+
+    /**
+     * Set by the log sink (worker thread) as soon as the core reports that it has begun erasing or writing
+     * sectors. Past that point a failure leaves the program flash incomplete, which the screen must say
+     * plainly instead of reporting a generic failure.
+     */
+    @Volatile
+    var pastPointOfNoReturn: Boolean = false
+
+    /**
+     * Set by the worker thread when a prompt it is waiting on has expired. The pump clears the dialog on the main
+     * thread: a `prompt = null` from the K-line thread is a snapshot write that can be dropped on an apply
+     * conflict, which would leave the dead dialog on screen blocking every later prompt, Stop included.
+     */
+    val dismissPrompt = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    // ---- main-thread mirrors, read by the composable
+    var prompt: FlashPrompt? by mutableStateOf(null)
+    var percent: Int by mutableStateOf(0)
+    var running: Boolean by mutableStateOf(false)
+    var isWrite: Boolean by mutableStateOf(false)
+    var status: String by mutableStateOf("Ignition on, engine off, cable in the OBD socket.")
+    var statusKind: FlashStatus by mutableStateOf(FlashStatus.Normal)
+    var startedAtMs: Long by mutableStateOf(0L)
+    var elapsedMs: Long by mutableStateOf(0L)
+
+    /** Set when a write failed after the erase began: the flash is incomplete until a write succeeds. */
+    var writeIncomplete: Boolean by mutableStateOf(false)
+
+    /** The name suggested for the dump in [AppState.pendingDump], and what the parser read out of it. */
+    var dumpName: String by mutableStateOf("")
+    var dumpBosch: String by mutableStateOf("")
+    var dumpSoftware: String by mutableStateOf("")
+
+    var correctedBytes: ByteArray? by mutableStateOf(null)
+    var correctedWritten: Boolean by mutableStateOf(false)
+
+    /** The user's own confirmation that a backup of the original image exists (the read/save gate). */
+    var backupAcknowledged: Boolean by mutableStateOf(false)
+
+    /** The ignition off / on cycle after a finished job: 0 none, 1 switch off, 2 waiting, 3 switch back on. */
+    var ignitionStep: Int by mutableStateOf(0)
+    var ignitionJob: String by mutableStateOf("")
+
+    // ---- the options, here too so a recreated screen still describes the job that is running
+    var variantIndex: Int by mutableStateOf(0)
+    var speedIndex: Int by mutableStateOf(1)
+    var deviceIndex: Int by mutableStateOf(0)
+    var forceFullWrite: Boolean by mutableStateOf(false)
+    var forceRecovery: Boolean by mutableStateOf(false)
+    var verify: Boolean by mutableStateOf(true)
+    var verboseLog: Boolean by mutableStateOf(false)
+}
+
+/**
+ * The app's single source of truth. Holds the opened [FileSession], the settings the Windows app kept in the
+ * registry (hidden maps, tuning code block, live groups) in SharedPreferences, and the log of the running job.
+ */
+class AppState(app: Application) : AndroidViewModel(app) {
+
+    private val prefs = app.getSharedPreferences("vagedc", Context.MODE_PRIVATE)
+
+    // ---------------------------------------------------------------- the opened file
+    var session: FileSession? by mutableStateOf(null)
+        private set
+
+    /** The Uri the file was opened from, so "Save" can write back to the same document. */
+    var sourceUri: Uri? by mutableStateOf(null)
+        private set
+
+    /** Bumped on every change of the image so Compose redraws (FileSession.revision mirrored into state). */
+    var revision: Int by mutableStateOf(0)
+        private set
+
+    var busy: String? by mutableStateOf(null)
+        private set
+
+    var toast: String? by mutableStateOf(null)
+
+    var screen: Screen by mutableStateOf(Screen.Files)
+        private set
+
+    private val backStack = ArrayDeque<Screen>()
+
+    fun go(target: Screen) {
+        backStack.addLast(screen)
+        screen = target
+    }
+
+    fun back(): Boolean {
+        val prev = backStack.removeLastOrNull() ?: return false
+        screen = prev
+        return true
+    }
+
+    fun goRoot(target: Screen) {
+        backStack.clear()
+        screen = target
+    }
+
+    // ---------------------------------------------------------------- settings
+    /** Names of the maps hidden from the list (C#: HiddenMaps + the registry). */
+    val hiddenMaps = mutableStateListOf<String>().apply {
+        addAll(HiddenMaps.load(prefs.getStringSet("hiddenMaps", null)))
+    }
+
+    fun setHidden(names: Collection<String>) {
+        hiddenMaps.clear()
+        hiddenMaps.addAll(names)
+        prefs.edit().putStringSet("hiddenMaps", HashSet(names)).apply()
+    }
+
+    val isHidden: (SymbolHelper) -> Boolean get() = HiddenMapNames.predicate(hiddenMaps)
+
+    /** Which code block the tuning shortcuts and the map list default to. */
+    var tuningCodeBlock: Int by mutableStateOf(prefs.getInt("tuningCodeBlock", 0))
+        private set
+
+    @JvmName("applyTuningCodeBlock")
+    fun setTuningCodeBlock(cb: Int) {
+        tuningCodeBlock = cb
+        prefs.edit().putInt("tuningCodeBlock", cb).apply()
+    }
+
+    /** The group sequence the live reader cycles through, as typed ("96" or "96,96,11"). */
+    var liveGroups: String by mutableStateOf(prefs.getString("liveGroups", "96") ?: "96")
+        private set
+
+    @JvmName("applyLiveGroups")
+    fun setLiveGroups(s: String) {
+        liveGroups = s
+        prefs.edit().putString("liveGroups", s).apply()
+    }
+
+    var useFastGroup: Boolean by mutableStateOf(prefs.getBoolean("useFastGroup", true))
+        private set
+
+    @JvmName("applyUseFastGroup")
+    fun setUseFastGroup(v: Boolean) {
+        useFastGroup = v
+        prefs.edit().putBoolean("useFastGroup", v).apply()
+    }
+
+    // ---------------------------------------------------------------- job log
+    val log = mutableStateListOf<LogLine>()
+
+    fun logLine(text: String, error: Boolean = false) {
+        if (text.isEmpty()) return
+        log.add(LogLine(text, error))
+        while (log.size > 2000) log.removeAt(0)
+    }
+
+    fun clearLog() = log.clear()
+
+    // ---------------------------------------------------------------- opening and saving
+    fun openFile(uri: Uri, displayName: String) {
+        viewModelScope.launch {
+            busy = "Reading $displayName…"
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } ?: throw java.io.IOException("Could not read the file.")
+                if (bytes.size != 0x80000) {
+                    toast = "This is a ${bytes.size} byte file. Only 512 KB (0x80000) EDC15P images are supported."
+                    if (bytes.size < 0x1000) { busy = null; return@launch }
+                }
+                val s = withContext(Dispatchers.Default) { FileSession(displayName, bytes) }
+                session = s
+                sourceUri = uri
+                revision = s.revision
+                val blocks = s.parse.codeBlocks
+                setTuningCodeBlock(TuningCodeBlocks.forFile(blocks, null, tuningCodeBlock))
+                toast = "${displayName}: ${s.parse.symbols.size} maps, ${blocks.size} code blocks"
+                goRoot(Screen.MapList)
+            } catch (e: Exception) {
+                toast = "Open failed: ${e.message}"
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** Re-reads the maps after a patch moved or added them. */
+    fun reparse() {
+        val s = session ?: return
+        viewModelScope.launch {
+            busy = "Re-reading the maps…"
+            try {
+                withContext(Dispatchers.Default) { s.reparse() }
+                revision = s.revision
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** Runs [block] off the main thread with the busy banner up, then refreshes [revision]. */
+    fun runJob(label: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            busy = label
+            try {
+                block()
+            } catch (e: Exception) {
+                toast = e.message ?: e.toString()
+                logLine(e.message ?: e.toString(), error = true)
+            } finally {
+                session?.let { revision = it.revision }
+                busy = null
+            }
+        }
+    }
+
+    /** Applies an edit to the image and refreshes the UI. */
+    fun mutate(label: String, block: (ByteArray) -> Unit): Boolean {
+        val s = session ?: return false
+        val changed = s.mutate(label, block)
+        revision = s.revision
+        return changed
+    }
+
+    fun undo() { session?.let { if (it.undo()) revision = it.revision } }
+    fun redo() { session?.let { if (it.redo()) revision = it.revision } }
+
+    fun writeTo(uri: Uri, bytes: ByteArray, what: String) {
+        viewModelScope.launch {
+            busy = "Saving $what…"
+            try {
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                        ?: throw java.io.IOException("Could not write the file.")
+                }
+                toast = "Saved $what"
+                // Identity, not content: the ECU screen hands its dump array straight through, so this is
+                // proof that THAT read is now on storage and a write no longer risks the only copy.
+                if (bytes === pendingDump) savedDump = bytes
+            } catch (e: Exception) {
+                toast = "Save failed: ${e.message}"
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    /** An image read from the ECU in this session. */
+    var pendingDump: ByteArray? by mutableStateOf(null)
+
+    /**
+     * What a pending "Save as" will write, held here and not in the composition: the system file picker is
+     * another activity, so this one can be recreated while it is in front. If that payload were lost, the picker
+     * would still create the file and the user would be left with a plausible, empty .bin that they may well
+     * trust as their only ECU backup.
+     */
+    var pendingSave: Pair<ByteArray, String>? = null
+
+    /**
+     * The dump array [writeTo] has actually written to a file. Compared by identity, so a newer dump (a new
+     * array) counts as unsaved again without any extra bookkeeping.
+     */
+    private var savedDump: ByteArray? by mutableStateOf(null)
+
+    /** True once the image in [pendingDump] is on storage — the ECU screen's "do you have a backup" gate. */
+    val pendingDumpSaved: Boolean get() = pendingDump != null && pendingDump === savedDump
+
+    /**
+     * Where a live recording is collected. Opened on the reader thread and read from the UI, so it is @Volatile
+     * and lives here rather than in the screen (which the user leaves to look at a map mid-run).
+     */
+    @Volatile
+    var liveRecording: java.io.ByteArrayOutputStream? = null
+
+    /**
+     * Log lines posted by the K-line reader thread. A plain queue, because `log` is Compose state and must only
+     * be written on the main thread; [drainLiveLines] moves them across.
+     */
+    val liveLines: java.util.concurrent.ConcurrentLinkedQueue<String> = java.util.concurrent.ConcurrentLinkedQueue()
+
+    /** Moves whatever the reader thread posted into [log]. Main thread only. */
+    fun drainLiveLines() {
+        var n = 0
+        while (n++ < 200) {
+            val line = liveLines.poll() ?: break
+            logLine(line, error = line.contains("error", ignoreCase = true) || line.contains("lost", ignoreCase = true))
+        }
+    }
+
+    /**
+     * The running live reader. It lives here, not in the live screen, because leaving that screen is exactly what
+     * a user does to open a map and watch the live cell move: a reader tied to the screen would die on the way
+     * there. Stopped in [onCleared].
+     */
+    var liveReader: vagsuite.kline.LiveReader? = null
+
+    /**
+     * Stops the live reader and releases the keep-alive service with it. Safe to call when the reader has already
+     * ended by itself — which is the usual case after the cable is pulled, and which otherwise leaves a dead
+     * reader in place (making Start a silent no-op) and the wake lock held.
+     */
+    fun stopLiveReader() {
+        val r = liveReader
+        liveReader = null
+        LiveBus.postRunning(false)
+        KeepAliveService.stop(getApplication())
+        if (r == null) return
+        r.Stop()
+        // Join off the main thread: a read can be in a timeout of up to a second.
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { r.Join(3000) }
+        }
+    }
+
+    override fun onCleared() {
+        val r = liveReader
+        liveReader = null
+        LiveBus.postRunning(false)
+        // The service and its wake lock must not outlive the ViewModel: swiping the app away mid-run would
+        // otherwise leave a six-hour partial wake lock held with no UI left to release it.
+        KeepAliveService.stop(getApplication())
+        // No Join here: onCleared runs on the main thread and the reader's own thread is a daemon that ends on
+        // its next loop check, so blocking the UI for up to a second and a half would buy nothing.
+        r?.Stop()
+        super.onCleared()
+    }
+
+    /** The state of the ECU flash job; see [FlashJob] for why it lives here and not in the screen. */
+    val flash = FlashJob()
+
+    /** Opens an image already in memory (an ECU read) as the working file. */
+    fun adoptImage(bytes: ByteArray, name: String) {
+        viewModelScope.launch {
+            busy = "Reading the maps…"
+            try {
+                val s = withContext(Dispatchers.Default) { FileSession(name, bytes) }
+                session = s
+                sourceUri = null
+                revision = s.revision
+                setTuningCodeBlock(TuningCodeBlocks.forFile(s.parse.codeBlocks, null, tuningCodeBlock))
+                goRoot(Screen.MapList)
+            } catch (e: Exception) {
+                toast = "Could not parse the image: ${e.message}"
+            } finally {
+                busy = null
+            }
+        }
+    }
+}
