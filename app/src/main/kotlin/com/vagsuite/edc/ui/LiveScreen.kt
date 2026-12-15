@@ -202,6 +202,9 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                 OutlinedButton(onClick = { state.go(Screen.MapList) }, enabled = state.session != null) {
                     Text("Mapy", style = MaterialTheme.typography.labelLarge)
                 }
+                OutlinedButton(onClick = { state.goRoot(Screen.Faults) }) {
+                    Text("Błędy", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
 

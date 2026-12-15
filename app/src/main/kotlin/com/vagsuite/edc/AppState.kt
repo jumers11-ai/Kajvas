@@ -26,6 +26,7 @@ sealed interface Screen {
     data object Live : Screen
     data object Ecu : Screen
     data object LogViewer : Screen
+    data object Faults : Screen
     data object Tools : Screen
     data class Hex(val address: Int) : Screen
 }
@@ -320,6 +321,15 @@ class AppState(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /**
+     * Ostatnio odczytane kody błędów i identyfikacja sterownika, albo null, jeśli jeszcze nic nie czytano.
+     * Trzymane tutaj, a nie w ekranie, żeby wynik przetrwał obrót telefonu i powrót z innej zakładki.
+     */
+    var faults: vagsuite.kline.FaultCodeResult? by mutableStateOf(null)
+
+    /** Czy ostatnia operacja na błędach to było kasowanie (zmienia treść komunikatu o wyniku). */
+    var faultsAfterClear: Boolean by mutableStateOf(false)
 
     /** An image read from the ECU in this session. */
     var pendingDump: ByteArray? by mutableStateOf(null)

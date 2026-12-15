@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vagsuite.edc.ui.EcuScreen
+import com.vagsuite.edc.ui.FaultsScreen
 import com.vagsuite.edc.ui.FileScreen
 import com.vagsuite.edc.ui.HexScreen
 import com.vagsuite.edc.ui.LiveScreen
@@ -167,6 +168,7 @@ private fun App(state: AppState = viewModel()) {
                 is Screen.Live -> LiveScreen(state, onSaveCsv = { bytes, name -> saveCsv(bytes, name) })
                 is Screen.Ecu -> EcuScreen(state, onSaveDump = { bytes, name -> saveAs(bytes, name, "odczyt ze sterownika") })
                 is Screen.LogViewer -> LogViewerScreen(state, onPick = { logLauncher.launch(arrayOf("*/*")) })
+                is Screen.Faults -> FaultsScreen(state)
                 is Screen.Tools -> ToolsScreen(state)
                 is Screen.Hex -> {
                     val session = state.session
@@ -219,7 +221,7 @@ private fun BottomBar(state: AppState) {
         NavTab(state, Screen.MapList, "▦", "Mapy", enabled = hasFile && idle,
             selected = state.screen is Screen.MapList || state.screen is Screen.MapEditor)
         NavTab(state, Screen.Live, "∿", "Na żywo", enabled = idle,
-            selected = state.screen is Screen.Live)
+            selected = state.screen is Screen.Live || state.screen is Screen.Faults)
         NavTab(state, Screen.Ecu, "⇅", "Sterownik", enabled = idle,
             selected = state.screen is Screen.Ecu)
         NavTab(state, Screen.Tools, "⚙", "Narzędzia", enabled = idle,
