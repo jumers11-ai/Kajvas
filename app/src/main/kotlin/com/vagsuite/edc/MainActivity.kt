@@ -88,6 +88,22 @@ private fun App(state: AppState = viewModel()) {
         }
     }
 
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri: Uri? ->
+        val payload = state.pendingSave
+        state.pendingSave = null
+        if (uri != null && payload != null) {
+            state.writeTo(uri, payload.first, payload.second)
+        } else if (uri != null) {
+            state.toast = "Save failed - the app restarted while the file picker was open. The file that was " +
+                "just created is empty; the recording is still in memory, tap Save CSV again."
+        }
+    }
+
+    fun saveCsv(bytes: ByteArray, suggestedName: String) {
+        state.pendingSave = bytes to "the log"
+        csvLauncher.launch(suggestedName)
+    }
+
     fun saveAs(bytes: ByteArray, suggestedName: String, what: String) {
         state.pendingSave = bytes to what
         saveLauncher.launch(suggestedName)
@@ -145,7 +161,7 @@ private fun App(state: AppState = viewModel()) {
                 )
                 is Screen.MapList -> MapListScreen(state)
                 is Screen.MapEditor -> MapEditorScreen(state, s.symbolName, s.address)
-                is Screen.Live -> LiveScreen(state)
+                is Screen.Live -> LiveScreen(state, onSaveCsv = { bytes, name -> saveCsv(bytes, name) })
                 is Screen.Ecu -> EcuScreen(state, onSaveDump = { bytes, name -> saveAs(bytes, name, "the ECU dump") })
                 is Screen.LogViewer -> LogViewerScreen(state, onPick = { logLauncher.launch(arrayOf("*/*")) })
                 is Screen.Tools -> ToolsScreen(state, onSaveAs = { bytes, name -> saveAs(bytes, name, "the file") })

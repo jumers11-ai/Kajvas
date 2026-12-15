@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -20,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +47,7 @@ import com.vagsuite.edc.usb.UsbConnector
 import vagsuite.kline.FastGroup
 import vagsuite.kline.LiveReader
 import vagsuite.kline.LiveReaderListener
+import vagsuite.kline.MeasuringBlocks
 import vagsuite.kline.MeasuredValue
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -60,14 +64,15 @@ import java.util.Locale
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LiveScreen(state: AppState) {
+fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
     val context = LocalContext.current
     val gen = LiveBus.generation          // read so the screen follows the run
 
     // The reader belongs to AppState, not to this screen: opening a map to watch the live cell move means
     // leaving this screen, and a reader tied to the composition would be stopped on the way there. It is read at
     // each point of use, because a plain var captured during composition can be stale.
-    var groupsText by remember { mutableStateOf(state.liveGroups) }
+    var pickerOpen by remember { mutableStateOf(false) }
+    val selectedGroups = remember(state.liveGroups) { parseGroups(state.liveGroups) }
     var devices by remember { mutableStateOf(listOf<String>()) }
     val shown = remember { mutableStateListOf<String>() }
     var windowSeconds by remember { mutableStateOf(30.0) }
@@ -79,12 +84,12 @@ fun LiveScreen(state: AppState) {
 
     fun start() {
         if (state.liveReader != null) return
-        val sequence = parseGroups(groupsText)
+        val sequence = selectedGroups
         if (sequence.isEmpty()) {
-            state.toast = "Enter at least one group number, e.g. 96 or 96,96,11."
+            state.toast = "Pick at least one measuring block first."
+            pickerOpen = true
             return
         }
-        state.setLiveGroups(groupsText)
         LiveBus.reset()
         LiveBus.postStatus("Connecting…")
         LiveBus.postRunning(true)
@@ -110,8 +115,9 @@ fun LiveScreen(state: AppState) {
         r.Listener = object : LiveReaderListener {
             override fun Connected(text: String) {
                 // Called on the reader thread: only the plain fields of LiveBus may be touched from here.
-                LiveBus.postStatus("Reading")
-                state.liveLines.add(text)
+                LiveBus.postStatus("Connected to 01 — Engine")
+                LiveBus.postEcuIdent(text)
+                state.liveLines.add("01 — Engine: $text")
             }
 
             override fun GroupRead(group: Int, time: Double, values: List<MeasuredValue>?, error: String?, rate: Double) {
@@ -172,7 +178,7 @@ fun LiveScreen(state: AppState) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
 
-        SectionCard("Live reading") {
+        SectionCard("Controller 01 — Engine") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
@@ -197,14 +203,35 @@ fun LiveScreen(state: AppState) {
                 for (d in devices) Text(d, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 4.dp))
             }
 
-            OutlinedTextField(
-                value = groupsText,
-                onValueChange = { groupsText = it },
-                label = { Text("Groups to read (e.g. 96 or 96,96,11)") },
-                singleLine = true,
-                enabled = !LiveBus.running,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
+            if (LiveBus.ecuIdent.isNotBlank()) {
+                Text(
+                    LiveBus.ecuIdent,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            // Which blocks are read, and the button that picks them: the counterpart of typing a group number
+            // into VCDS.
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Measuring blocks", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (selectedGroups.isEmpty()) "none picked yet"
+                        else selectedGroups.joinToString(", ") { String.format(Locale.ROOT, "%03d", it) },
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFF8AA4B8),
+                    )
+                }
+                OutlinedButton(enabled = !LiveBus.running, onClick = { pickerOpen = true }) { Text("Choose…") }
+            }
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Switch(
                     checked = state.useFastGroup,
@@ -241,12 +268,20 @@ fun LiveScreen(state: AppState) {
             }
             val rec = state.liveRecording
             if (rec != null && LiveBus.recordingTo == null && rec.size() > 0) {
-                Text(
-                    "A recording of ${rec.size()} bytes is held in memory. Saving it to a file is on the Tools screen.",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                Column(Modifier.padding(top = 8.dp)) {
+                    Text(
+                        "Recorded ${LiveBus.recordedRows} rows (${rec.size() / 1024} KB), waiting to be saved.",
+                        fontSize = 12.sp,
+                        color = OkGreen,
+                    )
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val name = "VCDS-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + ".csv"
+                            onSaveCsv(rec.toByteArray(), name)
+                        }) { Text("Save CSV…") }
+                        OutlinedButton(onClick = { state.liveRecording = null }) { Text("Discard") }
+                    }
+                }
             }
         }
 
@@ -281,26 +316,53 @@ fun LiveScreen(state: AppState) {
                 }
             }
 
-            SectionCard("Channels (${names.size})") {
+            SectionCard("Parameters (${names.size})") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Tick what the chart draws. Every channel of the blocks being read goes into the CSV.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { shown.clear(); shown.addAll(names) }) { Text("All", fontSize = 11.sp) }
+                    TextButton(onClick = { shown.clear() }) { Text("None", fontSize = 11.sp) }
+                }
                 for (n in names) {
                     val latest = LiveBus.latest(n)
+                    val stats = LiveBus.rangeOf(n)
+                    val on = shown.contains(n)
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { if (on) shown.remove(n) else shown.add(n) }
+                            .padding(vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FilterChip(
-                                selected = shown.contains(n),
-                                onClick = { if (shown.contains(n)) shown.remove(n) else shown.add(n) },
-                                label = { Text(n, fontSize = 11.sp) },
-                            )
+                        Checkbox(
+                            checked = on,
+                            onCheckedChange = { if (on) shown.remove(n) else shown.add(n) },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(n, fontSize = 12.sp)
+                            if (stats != null) {
+                                Text(
+                                    "min %.2f   max %.2f".format(stats.first, stats.second),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFF8AA4B8),
+                                )
+                            }
                         }
                         Text(
                             if (latest.first.isNaN()) "-" else "%.2f %s".format(latest.first, latest.second),
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
+                            color = if (on) chartColor(names.indexOf(n)) else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -327,10 +389,30 @@ fun LiveScreen(state: AppState) {
         Divider()
         Text(
             "Reading values needs only the cable; the fast group (96) needs the fast-diag patch in the ECU " +
-                "(File screen). Keep the engine supervised while logging.",
+                "(File screen). The CSV holds every channel of the blocks being read, as a VCDS log does. " +
+                "Keep the engine supervised while logging.",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(12.dp),
+        )
+    }
+
+    if (pickerOpen) {
+        // Built once per opening: the catalogue depends only on the shipped label file and the fast-group list.
+        val catalogue = remember(state.useFastGroup) {
+            MeasuringBlocks.catalogue(
+                LiveReader.LoadLabels(),
+                if (state.useFastGroup) runCatching { FastGroup.Load() }.getOrNull() else null,
+            )
+        }
+        BlockPickerDialog(
+            catalogue = catalogue,
+            initiallySelected = selectedGroups,
+            onDismiss = { pickerOpen = false },
+            onConfirm = { picked ->
+                state.setLiveGroups(picked.joinToString(","))
+                pickerOpen = false
+            },
         )
     }
 }

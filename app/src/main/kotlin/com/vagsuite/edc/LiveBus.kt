@@ -27,7 +27,7 @@ object LiveBus {
         var times = DoubleArray(1024)
         var values = DoubleArray(1024)
         var count = 0
-            private set
+            internal set
 
         fun add(t: Double, v: Double) {
             if (count == times.size) {
@@ -68,6 +68,8 @@ object LiveBus {
 
     @Volatile private var rawRecordedRows: Int = 0
 
+    @Volatile private var rawEcuIdent: String = ""
+
     // ------------------------------------------------------------------ what the UI reads
     /** Bumped on every batch of samples: read it in a composable to follow the run. */
     var generation: Int by mutableStateOf(0)
@@ -95,6 +97,10 @@ object LiveBus {
     var recordedRows: Int by mutableStateOf(0)
         private set
 
+    /** The controller's identification, as the ECU answers it on connect (part number, software, coding). */
+    var ecuIdent: String by mutableStateOf("")
+        private set
+
     /** Set by the UI when it starts or gives up on a run; safe from either thread. */
     fun postRunning(value: Boolean) {
         rawRunning = value
@@ -107,6 +113,11 @@ object LiveBus {
 
     fun postRate(value: Double) {
         rawRate = value
+    }
+
+    /** Set from the reader thread when the controller has answered its identification. */
+    fun postEcuIdent(text: String) {
+        rawEcuIdent = text
     }
 
     fun postRecording(path: String?, rows: Int = rawRecordedRows) {
@@ -128,6 +139,7 @@ object LiveBus {
         if (clock != rawClock) clock = rawClock
         if (recordingTo != rawRecordingTo) recordingTo = rawRecordingTo
         if (recordedRows != rawRecordedRows) recordedRows = rawRecordedRows
+        if (ecuIdent != rawEcuIdent) ecuIdent = rawEcuIdent
     }
 
     /** True while the reader thread believes it is running — readable from any thread. */
@@ -142,6 +154,20 @@ object LiveBus {
     fun latest(name: String): Pair<Double, String> = synchronized(lock) {
         val ch = channelsByName[name] ?: return Pair(Double.NaN, "")
         Pair(ch.last, ch.unit)
+    }
+
+    /** A channel's min and max so far, or null when it has no samples. Read under the lock. */
+    fun rangeOf(name: String): Pair<Double, Double>? = synchronized(lock) {
+        val ch = channelsByName[name] ?: return null
+        var lo = Double.MAX_VALUE
+        var hi = -Double.MAX_VALUE
+        for (i in 0 until ch.count) {
+            val v = ch.values[i]
+            if (v.isNaN()) continue
+            if (v < lo) lo = v
+            if (v > hi) hi = v
+        }
+        if (lo > hi) null else Pair(lo, hi)
     }
 
     /** A channel's samples, copied under the lock — what the UI should chart. */
@@ -174,6 +200,7 @@ object LiveBus {
         rawRate = 0.0
         rawRecordedRows = 0
         rawRecordingTo = null
+        rawEcuIdent = ""
         rawGeneration.incrementAndGet()
         traceCache.clear()
     }

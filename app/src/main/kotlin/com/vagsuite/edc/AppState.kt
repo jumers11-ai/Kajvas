@@ -198,8 +198,11 @@ class AppState(app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt("tuningCodeBlock", cb).apply()
     }
 
-    /** The group sequence the live reader cycles through, as typed ("96" or "96,96,11"). */
-    var liveGroups: String by mutableStateOf(prefs.getString("liveGroups", "96") ?: "96")
+    /**
+     * The measuring blocks the live reader cycles through, as a comma-separated list ("1" or "1,2,11").
+     * The default is group 001, which every EDC15 answers; the fast group 96 needs the fast-diag patch.
+     */
+    var liveGroups: String by mutableStateOf(prefs.getString("liveGroups", "1") ?: "1")
         private set
 
     @JvmName("applyLiveGroups")
