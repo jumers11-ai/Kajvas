@@ -32,6 +32,15 @@ object LiveSession {
     fun start(state: AppState, context: Context, groups: List<Int>, keepAliveText: String): Boolean {
         if (state.liveReader != null) return false
         if (groups.isEmpty()) return false
+        // Na kablu jest jedna sesja, a w sesji adaptacji może właśnie iść zapis do sterownika. Odmowa z
+        // komunikatem, nigdy ciche przerwanie tamtej sesji.
+        if (state.adaptSession != null) {
+            state.logLine(
+                "Trwa sesja adaptacji — najpierw ją zamknij, zanim zaczniesz odczyt na żywo.",
+                error = true,
+            )
+            return false
+        }
 
         LiveBus.reset()
         LiveBus.postStatus("Łączenie…")
@@ -44,7 +53,10 @@ object LiveSession {
         val r = LiveReader({ UsbConnector.open(context) }, groups, address)
         // Grupa 96 w sterowniku z łatką to surowy blok RAM-u: rozkodowuje się wyłącznie tą samą listą zmiennych,
         // z której zbudowano łatkę (fastdiag_vars.txt, dołączony do aplikacji) — czyli tylko dla silnika.
-        if (state.useFastGroup && engine) {
+        // Tryb podstawowy to blok 28, a grupa szybka to własny blok załatanego sterownika — nie da się ich
+        // złożyć w jeden odczyt, więc tryb podstawowy wyłącza grupę szybką.
+        r.BasicSetting = state.basicSetting
+        if (state.useFastGroup && engine && !state.basicSetting) {
             try {
                 r.Fast = FastGroup.Load()
             } catch (e: Exception) {
@@ -54,7 +66,10 @@ object LiveSession {
         // Plik etykiet to plik silnikowy (rodzina 038 906 019). W innym sterowniku ta sama grupa niesie zupełnie
         // inne wielkości, więc nazwy kanałów zostają puste — wartości i jednostki i tak są prawidłowe, bo ich
         // skalowanie przychodzi z bajtu formuły, który jest częścią protokołu, a nie pliku etykiet.
-        r.Labels = if (engine) LiveReader.LoadLabels() else null
+        // W trybie podstawowym nazwy też nie są pokazywane: dołączony plik etykiet opisuje zwykłe bloki
+        // pomiarowe, a ta sama grupa czytana blokiem 28 może nieść inne wielkości. Podpisanie ich nazwami z
+        // pomiaru byłoby zgadywaniem — wartości i jednostki i tak przychodzą ze sterownika.
+        r.Labels = if (engine && !state.basicSetting) LiveReader.LoadLabels() else null
         r.TraceSink = { text -> state.liveLines.add("Zrzut K-line:\n$text") }
         r.RecordingOpener = { _ ->
             val buf = ByteArrayOutputStream()
@@ -65,7 +80,9 @@ object LiveSession {
             // Wszystkie te metody wołane są z wątku czytnika, więc wolno im dotykać wyłącznie zwykłych pól
             // LiveBus i kolejek AppState — nigdy stanu Compose.
             override fun Connected(text: String) {
-                LiveBus.postStatus("Połączono ze sterownikiem $label")
+                LiveBus.postStatus(
+                    "Połączono ze sterownikiem $label" + if (state.basicSetting) " — TRYB PODSTAWOWY" else "",
+                )
                 LiveBus.postEcuIdent(text)
                 state.liveLines.add("$label: $text")
             }

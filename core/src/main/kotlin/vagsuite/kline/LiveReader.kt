@@ -86,6 +86,15 @@ class LiveReader(
     /** Channel names by "ggg.n" (live_labels.txt), null = plain "ggg.n". */
     var Labels: Map<String, String>? = null
 
+    /**
+     * Czyta grupy w trybie podstawowym (blok 28) zamiast zwykłego pomiaru (blok 29).
+     *
+     * To tryb AKTYWNY: sterownik wykonuje procedurę przypisaną do danej grupy — w EDC15 może to być pomiar
+     * ilości wtrysku, ruch zaworu EGR albo sterowanie dawką doładowania. Trwa tylko tak długo, jak długo grupy są
+     * czytane, więc zatrzymanie czytnika kończy go. Ustawiać przed [Start]; wyłącznie KW1281.
+     */
+    var BasicSetting: Boolean = false
+
     private fun AddTrace(line: String) {
         trace.addLast(line)
         while (trace.size > TraceLines) trace.removeFirst()
@@ -218,7 +227,18 @@ class LiveReader(
                                 val g = sequence[i++ % sequence.size]
                                 var values: MutableList<MeasuredValue>? = null
                                 var groupError: String? = null
-                                try { values = AddDerived(ApplyLabels(g, s.ReadGroup(g))) }
+                                try {
+                                    val read = if (BasicSetting) {
+                                        // Blok 28 istnieje tylko w KW1281. Cichy powrót do zwykłego odczytu
+                                        // byłby kłamstwem: interfejs pokazywałby tryb podstawowy, a sterownik
+                                        // nic by w nim nie robił.
+                                        if (s !is Kw1281Session) throw KLineException(
+                                            "basic settings need KW1281; this controller answers " + s.Protocol,
+                                        )
+                                        s.ReadBasicSetting(g)
+                                    } else s.ReadGroup(g)
+                                    values = AddDerived(ApplyLabels(g, read))
+                                }
                                 catch (e: KLineException) {
                                     // out of step with the ECU (echo, complement, block end...): reconnect, as for no answer
                                     if (!e.InSync) throw e

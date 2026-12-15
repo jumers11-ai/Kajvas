@@ -204,13 +204,15 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             state.setModuleAddress(vagsuite.kline.EcuModules.EngineAddress)
             state.logLine("Ślad na mapie: przełączono na sterownik 01 — silnik.")
         }
-        traceOn = true
         val started = LiveSession.start(
             state,
             context,
             blocksForThisMap,
             "Ślad na mapie ${symbol.Varname} przez kabel KKL",
         )
+        // Ślad włącza się tylko wtedy, gdy odczyt naprawdę ruszył — inaczej mapa pokazywałaby pierścień
+        // śledzenia przy nieistniejącym połączeniu. Powód odmowy trafia do logu w LiveSession.
+        traceOn = started
         if (started) {
             state.toast = "Czytam " +
                 blocksForThisMap.joinToString(", ") { String.format(Locale.ROOT, "%03d", it) } +

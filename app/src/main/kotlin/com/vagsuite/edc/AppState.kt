@@ -27,6 +27,7 @@ sealed interface Screen {
     data object Ecu : Screen
     data object LogViewer : Screen
     data object Faults : Screen
+    data object Adaptation : Screen
     data object Tools : Screen
     data class Hex(val address: Int) : Screen
 }
@@ -250,6 +251,18 @@ class AppState(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(groupsKey(moduleAddress), s).apply()
     }
 
+    /**
+     * Czy odczyt ma iść w trybie podstawowym (blok 28), czyli aktywnym.
+     *
+     * Celowo nie jest zapisywane w ustawieniach: tryb, w którym sterownik rusza zaworami i zmienia dawkę, nie
+     * może włączyć się sam po ponownym uruchomieniu aplikacji. Każda sesja zaczyna się od zwykłego pomiaru.
+     */
+    var basicSetting: Boolean by mutableStateOf(false)
+        private set
+
+    @JvmName("applyBasicSetting")
+    fun setBasicSetting(v: Boolean) { basicSetting = v }
+
     var useFastGroup: Boolean by mutableStateOf(prefs.getBoolean("useFastGroup", true))
         private set
 
@@ -415,6 +428,22 @@ class AppState(app: Application) : AndroidViewModel(app) {
                     .any { line.contains(it, ignoreCase = true) },
             )
         }
+        // To samo dla sesji adaptacji, plus dopisanie zmian do trwałego dziennika — jedno i drugie przychodzi
+        // z wątku sesji, a stan Compose wolno ruszać tylko tutaj.
+        n = 0
+        while (n++ < 200) {
+            val line = adaptLines.poll() ?: break
+            logLine(
+                line,
+                error = listOf("odmów", "nie udało", "utracono", "błąd", "nieznany", "brak odpowiedzi")
+                    .any { line.contains(it, ignoreCase = true) },
+            )
+        }
+        n = 0
+        while (n++ < 50) {
+            val change = adaptChanges.poll() ?: break
+            addAdaptChange(change)
+        }
     }
 
     /**
@@ -452,7 +481,102 @@ class AppState(app: Application) : AndroidViewModel(app) {
         // No Join here: onCleared runs on the main thread and the reader's own thread is a daemon that ends on
         // its next loop check, so blocking the UI for up to a second and a half would buy nothing.
         r?.Stop()
+        // Sesja adaptacji też trzyma kabel i usługę pierwszoplanową — musi zniknąć razem z aplikacją.
+        val a = adaptSession
+        adaptSession = null
+        AdaptBus.postRunning(false)
+        a?.Stop()
         super.onCleared()
+    }
+
+    // ------------------------------------------------------------------ adaptacje
+    /**
+     * Jedna zapisana zmiana kanału adaptacyjnego. Dziennik jest trwały, bo to jedyna funkcja aplikacji, która
+     * zmienia auto na stałe: gdy po tygodniu coś zacznie działać inaczej, trzeba móc sprawdzić, co i z czego
+     * zostało zmienione, i mieć czym to cofnąć.
+     */
+    class AdaptChange(
+        val time: Long,
+        val address: Int,
+        val channel: Int,
+        val from: Int,
+        val to: Int,
+        /** Co sterownik zgłosił po ponownym odczycie; null, gdy odczytu kontrolnego nie było. */
+        val readBack: Int?,
+    ) {
+        fun encode(): String = listOf(time, address, channel, from, to, readBack ?: -1).joinToString("|")
+
+        companion object {
+            fun decode(line: String): AdaptChange? {
+                val p = line.split("|")
+                if (p.size < 6) return null
+                return try {
+                    AdaptChange(
+                        p[0].toLong(), p[1].toInt(), p[2].toInt(), p[3].toInt(), p[4].toInt(),
+                        p[5].toInt().let { if (it < 0) null else it },
+                    )
+                } catch (e: NumberFormatException) {
+                    null
+                }
+            }
+        }
+    }
+
+    /** Dziennik zmian, najnowsze na górze. */
+    var adaptJournal: List<AdaptChange> by mutableStateOf(
+        (prefs.getString("adaptJournal", "") ?: "").lineSequence()
+            .filter { it.isNotBlank() }.mapNotNull { AdaptChange.decode(it) }.toList(),
+    )
+        private set
+
+    fun addAdaptChange(c: AdaptChange) {
+        val next = (listOf(c) + adaptJournal).take(200)
+        adaptJournal = next
+        prefs.edit().putString("adaptJournal", next.joinToString("\n") { it.encode() }).apply()
+    }
+
+    fun clearAdaptJournal() {
+        adaptJournal = emptyList()
+        prefs.edit().remove("adaptJournal").apply()
+    }
+
+    /** Kod warsztatu (WSC) wysyłany przy zapisie kanału; sterownik zapisuje, kto zmieniał. */
+    var workshopCode: String by mutableStateOf(prefs.getString("workshopCode", "00000") ?: "00000")
+        private set
+
+    @JvmName("applyWorkshopCode")
+    fun setWorkshopCode(v: String) {
+        workshopCode = v
+        prefs.edit().putString("workshopCode", v).apply()
+    }
+
+    /** Ostatnio używany kod logowania; nie jest hasłem do niczego poza tym jednym sterownikiem. */
+    var loginCode: String by mutableStateOf(prefs.getString("loginCode", "") ?: "")
+        private set
+
+    @JvmName("applyLoginCode")
+    fun setLoginCode(v: String) {
+        loginCode = v
+        prefs.edit().putString("loginCode", v).apply()
+    }
+
+    /** Kolejka komunikatów z wątku sesji adaptacji; opróżniana w [drainLiveLines]. */
+    val adaptLines: java.util.concurrent.ConcurrentLinkedQueue<String> = java.util.concurrent.ConcurrentLinkedQueue()
+
+    /** Kolejka zmian do dopisania do dziennika; wątek sesji nie dotyka stanu Compose. */
+    val adaptChanges: java.util.concurrent.ConcurrentLinkedQueue<AdaptChange> =
+        java.util.concurrent.ConcurrentLinkedQueue()
+
+    /** Otwarta sesja adaptacji, albo null. Trzymana tu, a nie w ekranie, bo przeżywa nawigację i obrót. */
+    var adaptSession: vagsuite.kline.AdaptationSession? = null
+
+    /** Zamyka sesję adaptacji i zwalnia usługę pierwszoplanową. Bezpieczne, gdy sesja już się skończyła. */
+    fun stopAdaptation() {
+        val a = adaptSession
+        adaptSession = null
+        AdaptBus.postRunning(false)
+        KeepAliveService.stop(getApplication())
+        a?.Stop()
     }
 
     /** The state of the ECU flash job; see [FlashJob] for why it lives here and not in the screen. */

@@ -45,6 +45,16 @@ class SimulatedKw1281Ecu : SerialTransport {
     val WakeLog = ArrayList<String>()
     val TitlesSeen = ArrayList<Int>()         // titles of the KW1281 blocks received from the tester
     val KwpRequests = ArrayList<IntArray>()   // service data of the KWP frames received
+    val Channels = java.util.concurrent.ConcurrentHashMap<Int, Int>()   // kanały adaptacyjne: numer -> wartość
+    val Tested = java.util.concurrent.ConcurrentHashMap<Int, Int>()     // wartości wysłane blokiem 22 (nie zapisane)
+    @Volatile var LoginCode = 0x3039                                    // kod przyjmowany przez logowanie (12345)
+    @Volatile var LoginNeededToSave = false   // czy zapis bez logowania ma być odrzucony
+    @Volatile var LoggedIn = false
+    @Volatile var LoginAttempts = 0
+    @Volatile var LastLogin: IntArray? = null
+    @Volatile var Saves = 0                   // ile razy blok 2A faktycznie zapisał wartość
+    @Volatile var SavedWorkshopCode = -1      // kod warsztatu z ostatniego zapisu
+    @Volatile var BasicSettingReads = 0       // ile razy czytano w trybie podstawowym (blok 28)
     @Volatile var KwpFaultsCleared = false    // KWP: service 14 was accepted, so 18 now answers "none stored"
     @Volatile var KwpFaultsRead = 0           // KWP: how many times service 18 was asked
     val BaudHistory = ArrayList<Int>()
@@ -300,6 +310,9 @@ class SimulatedKw1281Ecu : SerialTransport {
 
     fun RamByte(addr: Int): Int = (addr * 7 + 13) and 0xFF
 
+    private fun sendAdaptation(channel: Int, value: Int) =
+        sendBlock(0xE6, byteArrayOf(channel.toByte(), ((value shr 8) and 0xFF).toByte(), (value and 0xFF).toByte()))
+
     private fun processBlock(body: List<Int>) {
         val counter = body[0]
         val title = body[1]
@@ -337,6 +350,47 @@ class SimulatedKw1281Ecu : SerialTransport {
                     val n = data[2].toInt() and 0xFF
                     sendBlock(0x30, ByteArray(n + 1) { if (it == 0) 0 else RamByte(a + it - 1).toByte() })
                 } else sendBlock(0x0A, ByteArray(0))
+            }
+            // Kanały adaptacyjne. Symulator trzyma kilka znanych kanałów; nieznany dostaje NAK, bo tak
+            // sterownik mówi „takiego kanału nie mam". Zapis wymaga logowania, jeśli LoginNeededToSave.
+            0x21 -> {                                           // odczyt kanału
+                val ch = data[0].toInt() and 0xFF
+                val v = Channels[ch]
+                if (v == null) sendBlock(0x0A, ByteArray(0)) else sendAdaptation(ch, v)
+            }
+            0x22 -> {                                           // test wartości — nie zapisuje
+                val ch = data[0].toInt() and 0xFF
+                val v = ((data[1].toInt() and 0xFF) shl 8) or (data[2].toInt() and 0xFF)
+                if (!Channels.containsKey(ch)) sendBlock(0x0A, ByteArray(0))
+                else { Tested[ch] = v; sendAdaptation(ch, v) }
+            }
+            0x2A -> {                                           // zapis wartości
+                val ch = data[0].toInt() and 0xFF
+                val v = ((data[1].toInt() and 0xFF) shl 8) or (data[2].toInt() and 0xFF)
+                val wsc = ((data[3].toInt() and 0xFF) shl 16) or ((data[4].toInt() and 0xFF) shl 8) or
+                    (data[5].toInt() and 0xFF)
+                SavedWorkshopCode = wsc
+                when {
+                    !Channels.containsKey(ch) -> sendBlock(0x0A, ByteArray(0))
+                    LoginNeededToSave && !LoggedIn -> sendBlock(0x0A, ByteArray(0))
+                    else -> { Channels[ch] = v; Saves++; sendAdaptation(ch, v) }
+                }
+            }
+            0x2B -> {                                           // logowanie
+                LoginAttempts++
+                val code = ((data[0].toInt() and 0xFF) shl 8) or (data[1].toInt() and 0xFF)
+                val wsc = ((data[2].toInt() and 0xFF) shl 16) or ((data[3].toInt() and 0xFF) shl 8) or
+                    (data[4].toInt() and 0xFF)
+                LastLogin = intArrayOf(code, wsc)
+                if (code == LoginCode) { LoggedIn = true; queue.clear(); queue.addAll(identBlocks()); sendQueued() }
+                else sendBlock(0x0A, ByteArray(0))
+            }
+            0x28 -> {                                           // tryb podstawowy: te same trójki co grupa
+                val g = data[0].toInt() and 0xFF
+                val t = GroupTriplets(g)
+                BasicSettingReads++
+                if (t != null) sendBlock(0xE7, ByteArray(t.size) { t[it].toByte() })
+                else sendBlock(0x0A, ByteArray(0))
             }
             0x06 -> { SessionEnded = true; st = St.IDLE }
             else -> sendBlock(0x0A, ByteArray(0))

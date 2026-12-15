@@ -551,6 +551,105 @@ class Kw1281Session(private val link: KLineLink) : IKLineSession {
     }
 
     /**
+     * Basic settings (block 28, answer E7): the same group number and the same formula triplets as an ordinary
+     * measuring block, but read in basic-setting mode.
+     *
+     * This is NOT a passive read. In basic-setting mode the controller runs whatever routine that group drives:
+     * on an EDC15 that can mean the injection-quantity test, moving the EGR valve or the boost actuator, running
+     * the fan. The caller is responsible for telling the user that before starting, and for stopping when asked:
+     * the mode lasts only as long as the group keeps being read, so it ends by itself when reading stops.
+     */
+    fun ReadBasicSetting(group: Int): MutableList<MeasuredValue> {
+        SendBlock(0x28, group)
+        val blk = ReceiveBlock()
+        if (blk.Title == 0xE7) return MeasuredValue.FromTriplets(blk.Data, 0)
+        if (blk.Title == 0x0A) throw KLineException.Refusal("basic setting group $group refused (NAK)")
+        throw KLineException("unexpected block " + hex2(blk.Title) + " for basic setting group " + group)
+    }
+
+    /**
+     * Login (block 2B: code high, low, then the three bytes of the workshop code).
+     *
+     * A controller needs this before it will accept some adaptation channels, and some controllers need it
+     * before they answer anything at all. The answer is the controller's identification again (or an ACK);
+     * a NAK means the code was refused.
+     *
+     * @return the identification lines the controller sent back, or null when it refused the login.
+     */
+    fun Login(code: Int, workshopCode: Int): MutableList<String>? {
+        SendBlock(
+            0x2B,
+            (code shr 8) and 0xFF, code and 0xFF,
+            (workshopCode shr 16) and 0xFF, (workshopCode shr 8) and 0xFF, workshopCode and 0xFF,
+        )
+        val lines = ArrayList<String>()
+        val enc = KLineNum.Cp1252
+        while (true) {
+            val blk = ReceiveBlock()
+            when (blk.Title) {
+                0x09 -> return lines                        // ACK: the controller took it, our turn again
+                0x0A -> return null                         // NAK: refused
+                0xF6 -> lines.add(String(blk.Data, enc).trim())
+                0xFD -> lines.add(KLineLink.Hex(blk.Data))
+                else -> lines.add(hex2(blk.Title) + " " + KLineLink.Hex(blk.Data))
+            }
+            SendBlock(0x09)
+        }
+    }
+
+    /**
+     * One adaptation channel: the number as VCDS shows it, and the controller's raw 16-bit value.
+     *
+     * The value is raw on purpose. What it means, and in what units, is in VCDS's label file for that controller
+     * — which this port does not ship — so the app shows the number the controller sent and nothing invented
+     * around it.
+     */
+    class Adaptation(val channel: Int, val value: Int)
+
+    /**
+     * Reads an adaptation channel (block 21, answer E6). Returns null when the controller refuses it (NAK),
+     * which is its way of saying the channel does not exist — probing a channel is therefore harmless.
+     */
+    fun AdaptationRead(channel: Int): Adaptation? = Adapt(0x21, intArrayOf(channel and 0xFF), channel)
+
+    /**
+     * Tries a value in a channel WITHOUT storing it (block 22, answer E6).
+     *
+     * The controller runs with the value for as long as this session lasts and forgets it when the session ends,
+     * which is exactly why this session is kept open rather than reopened per action.
+     */
+    fun AdaptationTest(channel: Int, value: Int): Adaptation? = Adapt(
+        0x22, intArrayOf(channel and 0xFF, (value shr 8) and 0xFF, value and 0xFF), channel,
+    )
+
+    /**
+     * Stores a value in a channel (block 2A, answer E6). This is the one operation here that changes the car
+     * permanently; the workshop code goes with it, as the controller records who changed it.
+     */
+    fun AdaptationSave(channel: Int, value: Int, workshopCode: Int): Adaptation? = Adapt(
+        0x2A,
+        intArrayOf(
+            channel and 0xFF, (value shr 8) and 0xFF, value and 0xFF,
+            (workshopCode shr 16) and 0xFF, (workshopCode shr 8) and 0xFF, workshopCode and 0xFF,
+        ),
+        channel,
+    )
+
+    private fun Adapt(title: Int, data: IntArray, channel: Int): Adaptation? {
+        SendBlock(title, *data)
+        val blk = ReceiveBlock()
+        if (blk.Title == 0x0A) return null
+        if (blk.Title != 0xE6)
+            throw KLineException(
+                "unexpected block " + hex2(blk.Title) + " for adaptation channel " + channel +
+                    " [" + KLineLink.Hex(blk.Data) + "]",
+            )
+        val d = blk.Data
+        if (d.size < 3) throw KLineException("short adaptation answer [" + KLineLink.Hex(d) + "]")
+        return Adaptation(d.u8(0), (d.u8(1) shl 8) or d.u8(2))
+    }
+
+    /**
      * KW1281 ReadRam (block 01: count, address high, low). Returns the bytes (answer FE),
      * or null when the ECU refuses (NAK 0A, typically: needs a login).
      */

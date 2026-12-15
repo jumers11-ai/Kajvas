@@ -32,6 +32,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.vagsuite.edc.AdaptBus
+import com.vagsuite.edc.AdaptationRunner
 import com.vagsuite.edc.AppState
 import com.vagsuite.edc.LiveBus
 import com.vagsuite.edc.LiveSession
@@ -158,7 +160,10 @@ fun ModulePickerDialog(
 @Composable
 fun ModuleCard(state: AppState) {
     var pickerOpen by remember { mutableStateOf(false) }
-    val running = LiveBus.running
+    // Każda z dwóch sesji wiąże się z konkretnym sterownikiem, więc obie blokują zmianę wyboru.
+    val liveRunning = LiveBus.running
+    val adaptRunning = AdaptBus.running
+    val running = liveRunning || adaptRunning
 
     SectionCard(
         "Sterownik",
@@ -186,16 +191,25 @@ fun ModuleCard(state: AppState) {
         }
         if (running) {
             Text(
-                "Trwa odczyt na żywo z tego sterownika. Sesja na kablu jest nawiązana z jednym sterownikiem, " +
-                    "więc najpierw zatrzymaj odczyt.",
+                if (adaptRunning)
+                    "Trwa sesja adaptacji z tym sterownikiem. Sesja na kablu jest nawiązana z jednym " +
+                        "sterownikiem, więc najpierw ją zamknij."
+                else
+                    "Trwa odczyt na żywo z tego sterownika. Sesja na kablu jest nawiązana z jednym " +
+                        "sterownikiem, więc najpierw zatrzymaj odczyt.",
                 style = MaterialTheme.typography.bodySmall,
                 color = WarnAmber,
                 modifier = Modifier.padding(top = 8.dp),
             )
             OutlinedButton(
-                onClick = { LiveSession.stop(state) },
+                onClick = { if (adaptRunning) AdaptationRunner.stop(state) else LiveSession.stop(state) },
                 modifier = Modifier.padding(top = 6.dp),
-            ) { Text("Zatrzymaj odczyt", style = MaterialTheme.typography.labelLarge) }
+            ) {
+                Text(
+                    if (adaptRunning) "Zamknij sesję adaptacji" else "Zatrzymaj odczyt",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
         }
     }
 

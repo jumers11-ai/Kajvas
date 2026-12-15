@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vagsuite.edc.ui.EcuScreen
+import com.vagsuite.edc.ui.AdaptationScreen
 import com.vagsuite.edc.ui.FaultsScreen
 import com.vagsuite.edc.ui.FileScreen
 import com.vagsuite.edc.ui.HexScreen
@@ -169,6 +170,7 @@ private fun App(state: AppState = viewModel()) {
                 is Screen.Ecu -> EcuScreen(state, onSaveDump = { bytes, name -> saveAs(bytes, name, "odczyt ze sterownika") })
                 is Screen.LogViewer -> LogViewerScreen(state, onPick = { logLauncher.launch(arrayOf("*/*")) })
                 is Screen.Faults -> FaultsScreen(state)
+                is Screen.Adaptation -> AdaptationScreen(state)
                 is Screen.Tools -> ToolsScreen(state)
                 is Screen.Hex -> {
                     val session = state.session
@@ -221,7 +223,8 @@ private fun BottomBar(state: AppState) {
         NavTab(state, Screen.MapList, "▦", "Mapy", enabled = hasFile && idle,
             selected = state.screen is Screen.MapList || state.screen is Screen.MapEditor)
         NavTab(state, Screen.Live, "∿", "Na żywo", enabled = idle,
-            selected = state.screen is Screen.Live || state.screen is Screen.Faults)
+            selected = state.screen is Screen.Live || state.screen is Screen.Faults ||
+                state.screen is Screen.Adaptation)
         NavTab(state, Screen.Ecu, "⇅", "Sterownik", enabled = idle,
             selected = state.screen is Screen.Ecu)
         NavTab(state, Screen.Tools, "⚙", "Narzędzia", enabled = idle,
@@ -271,7 +274,11 @@ private fun LiveBusPump(state: AppState) {
             // hold its wake lock with no reachable Stop. postRunning(true) happens before the reader is stored,
             // so this cannot fire during start-up.
             if (!LiveBus.isRunningRaw && state.liveReader != null) state.stopLiveReader()
-            kotlinx.coroutines.delay(if (LiveBus.isRunningRaw) 100L else 400L)
+            // To samo dla sesji adaptacji: gdy jej wątek się skończył, trzeba zwolnić usługę pierwszoplanową i
+            // jej wake lock, bo inaczej trzymałyby się bez niczego, co mogłoby je zwolnić.
+            AdaptBus.pump()
+            if (!AdaptBus.isRunningRaw && state.adaptSession != null) state.stopAdaptation()
+            kotlinx.coroutines.delay(if (LiveBus.isRunningRaw || AdaptBus.isRunningRaw) 100L else 400L)
         }
     }
 }

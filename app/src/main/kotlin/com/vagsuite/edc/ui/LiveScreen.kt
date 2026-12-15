@@ -68,6 +68,7 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
     // leaving this screen, and a reader tied to the composition would be stopped on the way there. It is read at
     // each point of use, because a plain var captured during composition can be stale.
     var pickerOpen by remember { mutableStateOf(false) }
+    var confirmBasic by remember { mutableStateOf(false) }
     val selectedGroups = remember(state.liveGroups) { parseGroups(state.liveGroups) }
     var devices by remember { mutableStateOf(listOf<String>()) }
     val shown = remember { mutableStateListOf<String>() }
@@ -108,6 +109,19 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
         }
 
         ModuleCard(state)
+
+        if (state.basicSetting && LiveBus.running) {
+            SectionCard("Tryb podstawowy pracuje", accent = FailRed) {
+                Text(
+                    "Sterownik wykonuje teraz procedurę przypisaną do czytanych grup — w zależności od grupy " +
+                        "może zmieniać dawkę, ruszać zaworem EGR albo sterowaniem doładowania. Tryb kończy się " +
+                        "w chwili zatrzymania odczytu. Nazw kanałów tu nie ma: plik etykiet opisuje zwykłe bloki " +
+                        "pomiarowe, a ta sama grupa w trybie podstawowym może nieść co innego.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FailRed,
+                )
+            }
+        }
 
         // Cyjan jest tu kolorem danych na żywo, więc cała sekcja połączenia dostaje go jako akcent.
         SectionCard("Połączenie", accent = if (LiveBus.running) Live else MaterialTheme.colorScheme.outline) {
@@ -195,6 +209,21 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
+            // Tryb podstawowy (blok 28). Nie jest to inny sposób patrzenia na te same liczby — sterownik
+            // wykonuje w nim procedurę przypisaną do grupy, więc włączenie idzie przez potwierdzenie.
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Switch(
+                    checked = state.basicSetting,
+                    onCheckedChange = { on -> if (on) confirmBasic = true else state.setBasicSetting(false) },
+                    enabled = !LiveBus.running,
+                )
+                Text(
+                    "Tryb podstawowy (blok 28) — sterownik wykonuje procedurę grupy",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (state.basicSetting) WarnAmber else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
             FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!LiveBus.running) {
                     Button(onClick = { start() }) { Text("Start", style = MaterialTheme.typography.labelLarge) }
@@ -221,6 +250,9 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                 }
                 OutlinedButton(onClick = { state.goRoot(Screen.Faults) }) {
                     Text("Błędy", style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(onClick = { state.goRoot(Screen.Adaptation) }) {
+                    Text("Adaptacje", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -379,6 +411,21 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
         )
         Spacer(Modifier.height(4.dp))
+    }
+
+    if (confirmBasic) {
+        ConfirmDialog(
+            title = "Włączyć tryb podstawowy?",
+            message = "W trybie podstawowym sterownik nie tylko podaje wartości — wykonuje procedurę " +
+                "przypisaną do czytanej grupy. W silniku bywa to pomiar ilości wtrysku, ruch zaworu EGR albo " +
+                "sterowanie doładowaniem; w innych sterownikach odpowiednio co innego. Rób to przy aucie " +
+                "stojącym bezpiecznie, z dala od wentylatora i ruchomych części, i tylko dla grupy, o której " +
+                "wiesz, co robi. Tryb trwa tak długo, jak trwa odczyt.",
+            confirmLabel = "Włącz",
+            destructive = true,
+            onConfirm = { confirmBasic = false; state.setBasicSetting(true) },
+            onDismiss = { confirmBasic = false },
+        )
     }
 
     if (pickerOpen) {
