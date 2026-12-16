@@ -255,6 +255,31 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     note = { note -> j.lines.add(note) },
                 )
                 try {
+                    // Najpierw pytamy sterownik, czym jest — zamiast pytać o to użytkownika. Sonda tylko czyta
+                    // identyfikację i dzieli to samo otwarcie kabla (opakowanie nie zamyka portu), bo drugie
+                    // otwarcie urządzenia USB jedno po drugim potrafi się nie udać.
+                    if (j.identifyEcu) {
+                        val id = vagsuite.kline.EcuIdentify.Probe(
+                            { vagsuite.io.NonClosingTransport(transport) },
+                            vagsuite.kline.EcuModules.EngineAddress,
+                        ) { line -> j.lines.add(line) }
+                        j.identity = id.label + (if (id.text.isNotBlank()) "  ·  " + id.text else "")
+                        if (id.certain && id.family != vagsuite.kline.EcuFamily.Edc15) {
+                            // Ta ścieżka zna wyłącznie program ładujący EDC15. Posłanie jego kluczy do innej
+                            // rodziny to rozmowa z kimś, kto ich nie zna — lepiej stanąć tutaj.
+                            throw java.io.IOException(
+                                "Podłączony sterownik to " + id.label + ", a odczyt i zapis wsadu w tej " +
+                                    "aplikacji obsługuje wyłącznie EDC15. Do sterownika nie wysłano niczego " +
+                                    "poza odczytem identyfikacji.",
+                            )
+                        }
+                        if (!id.certain) {
+                            j.lines.add(
+                                "Identyfikacja nie zawiera nazwy rodziny — zakładam EDC15, bo odpowiedział " +
+                                    "protokołem " + id.protocol + ". Jeśli to inny sterownik, przerwij teraz.",
+                            )
+                        }
+                    }
                     block(Edc15FlashTester(KwpCommon(transport), log))
                 } finally {
                     try { transport.close() } catch (_: Exception) { }
@@ -501,7 +526,32 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         }
 
         SectionCard("Opcje") {
+            EcuToggle("Rozpoznaj sterownik automatycznie przed startem", j.identifyEcu, !busy) {
+                j.identifyEcu = it
+            }
+            Text(
+                if (j.identifyEcu)
+                    "Przed odczytem i przed zapisem aplikacja pyta sterownik, czym jest — sam odczyt " +
+                        "identyfikacji, nic więcej. Gdy odpowie, że nie jest EDC15, zatrzymuje się, zamiast " +
+                        "wysyłać mu klucze logowania, których nie zna."
+                else
+                    "Rozpoznawanie wyłączone: aplikacja wyśle klucze EDC15 bez sprawdzenia, czym jest " +
+                        "podłączony sterownik.",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (j.identifyEcu) MaterialTheme.colorScheme.onSurfaceVariant else WarnAmber,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            )
+            if (j.identity.isNotBlank()) {
+                KeyValue("Ostatnio rozpoznany", j.identity, mono = false)
+            }
             EcuChoice("Typ sterownika", variantNames, j.variantIndex, !busy) { j.variantIndex = it }
+            Text(
+                "Domyślnie „Auto”: wariant dobiera się sam, próbując P, V i VM po kolei. Ustawiaj ręcznie tylko " +
+                    "wtedy, gdy wiesz, że trzeba go wymusić.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+            )
             EcuChoice("Prędkość łącza", speedNames, j.speedIndex, !busy) { j.speedIndex = it }
             Text(
                 "Prędkość łącza programu ładującego. Tryb awaryjny wymusza wybudzenie KWP2000 przy 10400 bodów " +

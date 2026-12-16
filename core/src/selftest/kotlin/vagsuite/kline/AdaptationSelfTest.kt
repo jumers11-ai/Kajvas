@@ -244,5 +244,30 @@ fun main() {
     same(EcuConnect.DefaultEngineAddress(EcuFamily.Me7), 0x11, "domyślny adres ME7 to 11")
     same(EcuConnect.DefaultEngineAddress(EcuFamily.Edc15), 0x01, "a dla EDC15 to 01")
 
+    // ---- rozpoznawanie sterownika: z treści identyfikacji, a nie z samego protokołu
+    run {
+        fun cls(vararg lines: String, protocol: String = "KW1281") =
+            EcuIdentify.Classify(lines.toList(), protocol)
+
+        same(cls("038906019EP EDC15 R4 2.0l").family, EcuFamily.Edc15, "EDC15 po nazwie rodziny")
+        ck(cls("038906019EP EDC15 R4 2.0l").certain, "i rozpoznanie jest pewne")
+        same(cls("022906032GK 6243 MOTRONIC ME7.1").family, EcuFamily.Me7, "ME7 po nazwie")
+        ck(cls("022906032GK 6243 MOTRONIC ME7.1").certain, "też pewne")
+        same(cls("03G906016 EDC16U1", protocol = "KWP2000").family, EcuFamily.Edc16, "EDC16 po nazwie")
+
+        // ME7 odpowiada KW1281 tak samo jak EDC15, więc sam protokół nie wystarcza — i tak to jest opisane.
+        val plain = cls("4B0906018CM 1.8L R4/5VT")
+        same(plain.family, EcuFamily.Edc15, "bez nazwy rodziny zostaje domysł z protokołu")
+        ck(!plain.certain, "ale jest oznaczony jako NIEPEWNY")
+        ck(plain.label.contains("nierozpoznany"), "i tak nazwany w interfejsie: ${plain.label}")
+
+        val kwp = cls("jakis sterownik", protocol = "KWP2000")
+        ck(!kwp.certain, "po KWP2000 bez nazwy rodziny też niepewnie")
+        same(kwp.protocol, "KWP2000", "protokół zapamiętany")
+
+        // Identyfikacja EDC16 nigdy nie jest ME7, nawet gdy oba słowa padną obok siebie.
+        same(cls("EDC16 MOTRONIC", protocol = "KWP2000").family, EcuFamily.Edc16, "EDC16 wygrywa z MOTRONIC")
+    }
+
     println("AdaptationSelfTest OK ($checks sprawdzeń)")
 }

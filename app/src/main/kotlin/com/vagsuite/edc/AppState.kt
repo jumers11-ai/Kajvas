@@ -122,10 +122,28 @@ class FlashJob {
     var ignitionJob: String by mutableStateOf("")
 
     // ---- the options, here too so a recreated screen still describes the job that is running
-    var variantIndex: Int by mutableStateOf(0)
+    /**
+     * Wariant EDC15 do ścieżki wsadu. Domyślnie 3 — „Auto", czyli próbowanie P, V i VM po kolei.
+     *
+     * Automatycznie, bo typ sterownika da się ustalić bez pytania użytkownika: najpierw odczyt identyfikacji
+     * ([vagsuite.kline.EcuIdentify]), a wariant i tak dobiera się sam. Ręczny wybór zostaje w opcjach
+     * zaawansowanych dla przypadków, w których trzeba go wymusić.
+     */
+    var variantIndex: Int by mutableStateOf(3)
     var speedIndex: Int by mutableStateOf(1)
     var deviceIndex: Int by mutableStateOf(0)
     var forceFullWrite: Boolean by mutableStateOf(false)
+
+    /**
+     * Rozpoznawanie sterownika przed pracą na wsadzie — domyślnie włączone.
+     *
+     * Sonda czyta wyłącznie identyfikację i nic do sterownika nie zapisuje, a chroni przed najgłupszym możliwym
+     * błędem: wysłaniem kluczy logowania EDC15 do benzynowego ME7, który tych kluczy nie zna.
+     */
+    var identifyEcu: Boolean by mutableStateOf(true)
+
+    /** Co odpowiedziało przy ostatnim rozpoznaniu — do pokazania na ekranie. */
+    var identity: String by mutableStateOf("")
     var forceRecovery: Boolean by mutableStateOf(false)
     var verify: Boolean by mutableStateOf(true)
     var verboseLog: Boolean by mutableStateOf(false)
