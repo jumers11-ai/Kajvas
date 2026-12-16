@@ -67,6 +67,19 @@ class SimulatedKw1281Ecu : SerialTransport {
     @Volatile var SavedWorkshopCode6: IntArray? = null
     val WorkshopCode6 = intArrayOf(0x78, 0x90, 0x32, 0xB2, 0xB2, 0x6E)
     @Volatile var LongIdent9B = false         // dłuższy rekord 1A 9B, taki jak w EDC16
+    // --- ME7: wsad, dostęp zabezpieczający i flaga, którą ustawia logowanie
+    @Volatile var Me7Flash: ByteArray? = null      // zawartość pamięci do wydania uploadem
+    @Volatile var Me7Base = 0x800000L
+    @Volatile var Me7Seed = 0x11223344L            // ziarno podawane przez usługę 27
+    @Volatile var Me7Unlocked = false
+    @Volatile var Me7Flag = false                  // bit ustawiany przez poprawne logowanie (przyszły P0602)
+    @Volatile var Me7UploadOpen = false            // zatrzask uploadu — blokuje liczenie sum
+    @Volatile var Me7Matches = 0                   // seria zgodnych sum pod rząd
+    @Volatile var Me7TransferExits = 0
+    @Volatile var Me7UploadRequests = 0
+    private var me7UploadAddr = 0L
+    private var me7UploadLeft = 0
+    private var me7PendingRange: LongArray? = null  // start, koniec, oczekiwana suma
     @Volatile var KwpFaultsCleared = false    // KWP: service 14 was accepted, so 18 now answers "none stored"
     @Volatile var KwpFaultsRead = 0           // KWP: how many times service 18 was asked
     @Volatile var KwpDtcsWithoutCount = false // KWP: odpowiedź 18 bez bajtu liczby kodów (tak robi część sterowników)
@@ -466,7 +479,13 @@ class SimulatedKw1281Ecu : SerialTransport {
 
     private fun kwpSend(vararg data: Int) {
         val f = ArrayList<Int>()
-        f.add(0x80 or data.size); f.add(0xF1); f.add(Address)
+        if (data.size <= 63) {
+            f.add(0x80 or data.size); f.add(0xF1); f.add(Address)
+        } else {
+            // Dłuższa odpowiedź (np. ramka przesyłania uploadu) nie mieści się w sześciu bitach długości
+            // w bajcie formatu — wtedy długość idzie osobnym bajtem za adresami, tak jak w protokole.
+            f.add(0x80); f.add(0xF1); f.add(Address); f.add(data.size)
+        }
         for (x in data) f.add(x and 0xFF)
         var sum = 0
         for (x in f) sum = (sum + x) and 0xFF
@@ -505,13 +524,83 @@ class SimulatedKw1281Ecu : SerialTransport {
                     kwpSend(*(intArrayOf(0x61, d[1]) + padded))
                 }
             }
+            // ME7: sesja rozwojowa, upload, przesyłanie i procedura sumy kontrolnej
+            0x10 -> if (Me7Flash != null) kwpSend(0x50, d[1]) else kwpSend(0x50, d[1])
+            0x35 -> {
+                val f = Me7Flash
+                if (f == null) kwpSend(0x7F, 0x35, 0x11)
+                else if (!Me7Unlocked) kwpSend(0x7F, 0x35, 0x33)
+                else {
+                    // d[0] to numer usługi, więc adres jest w d[1..3], a długość w d[5..7] (d[4] to format).
+                    me7UploadAddr = ((d[1].toLong() shl 16) or (d[2].toLong() shl 8) or d[3].toLong())
+                    me7UploadLeft = (d[5] shl 16) or (d[6] shl 8) or d[7]
+                    Me7UploadOpen = true
+                    Me7UploadRequests++
+                    kwpSend(0x75)
+                }
+            }
+            0x36 -> {
+                val f = Me7Flash
+                if (f == null || !Me7UploadOpen) kwpSend(0x7F, 0x36, 0x22)
+                else {
+                    val n = minOf(124, me7UploadLeft)
+                    val off = (me7UploadAddr - Me7Base).toInt()
+                    val body = IntArray(n) { f[off + it].toInt() and 0xFF }
+                    me7UploadAddr += n
+                    me7UploadLeft -= n
+                    kwpSend(*(intArrayOf(0x76) + body))
+                }
+            }
+            0x37 -> { Me7UploadOpen = false; Me7TransferExits++; kwpSend(0x77) }
+            0x33 -> {
+                // Wynik procedury sumy kontrolnej. Zatrzask otwartego uploadu wstrzymuje liczenie — tak jak w
+                // sterowniku, gdzie wynik wtedy ani nie liczy się do serii, ani jej nie zeruje.
+                val range = me7PendingRange
+                when {
+                    range == null -> kwpSend(0x7F, 0x33, 0x22)
+                    Me7UploadOpen -> kwpSend(0x7F, 0x33, 0x23)
+                    else -> {
+                        val f = Me7Flash
+                        val from = (range[0] - Me7Base).toInt()
+                        val len = (range[1] - range[0] + 1).toInt()
+                        val expect = if (f == null) -1 else vagsuite.flash.Me7Checksum.Crc16(f, from, len)
+                        me7PendingRange = null
+                        if (expect.toLong() == range[2]) {
+                            Me7Matches++
+                            // Trzecia zgodna suma z rzędu gasi flagę i zeruje serię.
+                            if (Me7Matches >= 3) { Me7Flag = false; Me7Matches = 0 }
+                            kwpSend(0x73, 0xC5, 0x00)
+                        } else {
+                            Me7Matches = 0
+                            kwpSend(0x7F, 0x33, 0x77)
+                        }
+                    }
+                }
+            }
             // securityAccess: ziarno, a potem klucz = ziarno + kod (32 bity)
             0x27 -> {
-                if (d[1] % 2 == 1) { kwpSend(0x67, d[1], (Seed shr 24) and 0xFF, (Seed shr 16) and 0xFF, (Seed shr 8) and 0xFF, Seed and 0xFF) }
-                else {
+                val me7 = Me7Flash != null
+                if (d[1] % 2 == 1) {
+                    val seed = if (me7) Me7Seed else Seed.toLong()
+                    kwpSend(
+                        0x67, d[1],
+                        ((seed shr 24) and 0xFF).toInt(), ((seed shr 16) and 0xFF).toInt(),
+                        ((seed shr 8) and 0xFF).toInt(), (seed and 0xFF).toInt(),
+                    )
+                } else {
                     val key = ((d[2].toLong() shl 24) or (d[3].toLong() shl 16) or (d[4].toLong() shl 8) or d[5].toLong())
-                    val expect = (Seed.toLong() + SecurityCode) and 0xFFFFFFFFL
-                    if (key == expect) { Unlocked = true; kwpSend(0x67, d[1]) } else kwpSend(0x7F, 0x27, 0x35)
+                    if (me7) {
+                        // ME7: klucz liczony tablicą i pięcioma obrotami; poprawny USTAWIA flagę.
+                        val expect = vagsuite.flash.Me7Security.Key(Me7Seed)
+                        if (key == expect) {
+                            Me7Unlocked = true
+                            Me7Flag = true
+                            kwpSend(0x67, d[1], 0x34)
+                        } else kwpSend(0x7F, 0x27, 0x35)
+                    } else {
+                        val expect = (Seed.toLong() + SecurityCode) and 0xFFFFFFFFL
+                        if (key == expect) { Unlocked = true; kwpSend(0x67, d[1]) } else kwpSend(0x7F, 0x27, 0x35)
+                    }
                 }
             }
             // startRoutineByLocalIdentifier: rodzina adaptacji EDC16 (B8 wejście, B9 wybór/wartość, BA odczyt,
@@ -556,6 +645,14 @@ class SimulatedKw1281Ecu : SerialTransport {
                             kwpSend(0x71, 0xBB)
                         }
                     }
+                }
+                0xC5 -> {
+                    me7PendingRange = longArrayOf(
+                        (d[2].toLong() shl 16) or (d[3].toLong() shl 8) or d[4].toLong(),
+                        (d[5].toLong() shl 16) or (d[6].toLong() shl 8) or d[7].toLong(),
+                        ((d[8].toLong() shl 8) or d[9].toLong()),
+                    )
+                    kwpSend(0x71, 0xC5)
                 }
                 else -> kwpSend(0x7F, 0x31, 0x12)
             }

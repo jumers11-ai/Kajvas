@@ -1013,6 +1013,28 @@ class Kwp2000Session(private val link: KLineLink, ecuAddress: Int) : IKLineSessi
         }
     }
 
+    /**
+     * Jak [Request], ale odpowiedź odmowna jest zwracana, a nie rzucana.
+     *
+     * Potrzebne tam, gdzie odmowa NIEsIE TREŚĆ: procedura sumy kontrolnej odpowiada „jeszcze liczę" (7F .. 23) i
+     * „nie zgadza się" (7F .. 77) i jedno od drugiego trzeba odróżnić, a nie potraktować jako awarię.
+     */
+    fun RequestAllowNegative(vararg dataInts: Int): ByteArray {
+        val data = ByteArray(dataInts.size) { dataInts[it].toByte() }
+        if (data.size >= 2 && data.u8(0) == 0x10 && data.u8(1) == 0x85)
+            throw KLineException("programming session (10 85) blocked: this code only reads")
+        val wait = lastRx + P3 + 1 - link.Now
+        if (wait > 0) KLineLink.Sleep(ceil(wait).toInt())
+        Send(data)
+        while (true) {
+            val r = Receive()
+            // „Odpowiedź w toku" nadal pochłaniamy tutaj: to nie jest treść dla wywołującego, tylko prośba
+            // sterownika o cierpliwość.
+            if (r.size >= 3 && r.u8(0) == 0x7F && r.u8(2) == 0x78) continue
+            return r
+        }
+    }
+
     /** startRoutineByLocalIdentifier (31): numer procedury i jej argumenty; zwraca treść odpowiedzi. */
     fun StartRoutine(routine: Int, vararg args: Int): ByteArray {
         val data = IntArray(args.size + 2)

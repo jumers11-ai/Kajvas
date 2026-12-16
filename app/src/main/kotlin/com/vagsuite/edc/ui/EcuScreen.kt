@@ -223,7 +223,10 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
      * The foreground service and its wake lock are held for the whole session so a sleeping phone cannot kill
      * a running write — and nothing touches the ECU until the service is confirmed to be in the foreground.
      */
-    suspend fun <T> withCable(keepAliveText: String, block: (Edc15FlashTester) -> T): T =
+    suspend fun <T> withCable(
+        keepAliveText: String,
+        block: (Edc15FlashTester, vagsuite.kline.EcuIdentity?, vagsuite.io.SerialTransport) -> T,
+    ): T =
         withContext(Dispatchers.IO) {
             // Ask for the cable's permission first. Besides being needed to open the port, the call itself is
             // what lets a connectedDevice foreground service start on Android 14+; without it the service below
@@ -258,19 +261,20 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     // Najpierw pytamy sterownik, czym jest — zamiast pytać o to użytkownika. Sonda tylko czyta
                     // identyfikację i dzieli to samo otwarcie kabla (opakowanie nie zamyka portu), bo drugie
                     // otwarcie urządzenia USB jedno po drugim potrafi się nie udać.
+                    var identity: vagsuite.kline.EcuIdentity? = null
                     if (j.identifyEcu) {
                         val id = vagsuite.kline.EcuIdentify.Probe(
                             { vagsuite.io.NonClosingTransport(transport) },
                             vagsuite.kline.EcuModules.EngineAddress,
                         ) { line -> j.lines.add(line) }
+                        identity = id
                         j.identity = id.label + (if (id.text.isNotBlank()) "  ·  " + id.text else "")
-                        if (id.certain && id.family != vagsuite.kline.EcuFamily.Edc15) {
-                            // Ta ścieżka zna wyłącznie program ładujący EDC15. Posłanie jego kluczy do innej
-                            // rodziny to rozmowa z kimś, kto ich nie zna — lepiej stanąć tutaj.
+                        if (id.certain && id.family == vagsuite.kline.EcuFamily.Edc16) {
+                            // EDC16 ma własną ścieżkę wsadu, której ta aplikacja nie zawiera. Posłanie mu
+                            // kluczy EDC15 to rozmowa z kimś, kto ich nie zna.
                             throw java.io.IOException(
-                                "Podłączony sterownik to " + id.label + ", a odczyt i zapis wsadu w tej " +
-                                    "aplikacji obsługuje wyłącznie EDC15. Do sterownika nie wysłano niczego " +
-                                    "poza odczytem identyfikacji.",
+                                "Podłączony sterownik to " + id.label + ", a odczyt i zapis wsadu obsługuje tu " +
+                                    "EDC15 i ME7. Do sterownika nie wysłano niczego poza odczytem identyfikacji.",
                             )
                         }
                         if (!id.certain) {
@@ -280,7 +284,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                             )
                         }
                     }
-                    block(Edc15FlashTester(KwpCommon(transport), log))
+                    block(Edc15FlashTester(KwpCommon(transport), log), identity, transport)
                 } finally {
                     try { transport.close() } catch (_: Exception) { }
                 }
@@ -310,13 +314,74 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         state.logLine(label)
     }
 
+    /**
+     * Odczyt wsadu ME7 — ta sama czynność co dla EDC15, tylko innym protokołem.
+     *
+     * Wywoływane wyłącznie wtedy, gdy sterownik SAM się tak przedstawił. Rozmiar pamięci rozpoznaje się
+     * pytaniem do sterownika, a nie wyborem w interfejsie.
+     *
+     * O sekwencji zamykającej: w ME7 samo zalogowanie ustawia bit, który przy kolejnym cyklu kluczyka zapisuje
+     * kod P0602. Gasi go dopiero trzykrotne zgodne sprawdzenie sumy kontrolnej. Dlatego jej wynik jest tu
+     * zgłaszany osobno i głośno — nieudany odczyt z zgaszoną flagą to tylko nieudany odczyt, a z ustawioną
+     * zostawia w aucie kod, którego ta aplikacja nie umie skasować.
+     */
+    fun readMe7(transport: vagsuite.io.SerialTransport): ByteArray {
+        val link = vagsuite.kline.KLineLink(vagsuite.io.NonClosingTransport(transport), 9600, true, false)
+        try {
+            val s = vagsuite.kline.EcuConnect.Open(
+                link, vagsuite.kline.EcuConnect.DefaultEngineAddress(vagsuite.kline.EcuFamily.Me7),
+                vagsuite.kline.EcuFamily.Me7,
+            ) as? vagsuite.kline.Kwp2000Session
+                ?: throw java.io.IOException(
+                    "Sterownik ME7 nie odpowiedział protokołem KWP2000. Przy zatrzymanym silniku spróbuj " +
+                        "ponownie — z pracującym silnikiem ME7 zostaje przy KW1281.",
+                )
+            try {
+                val reader = vagsuite.flash.Me7FlashReader(s) { line -> j.lines.add(line) }
+                val result = reader.ReadAuto(
+                    isStopRequested = { j.stopRequested.get() },
+                    onProgress = { got, total ->
+                        j.percent = if (total > 0) (got.toLong() * 100 / total).toInt() else 0
+                    },
+                )
+                for (note in result.notes) j.lines.add(note)
+                if (!result.flagCleared) {
+                    warnOnUi(
+                        "Zostaw to przeczytane",
+                        "Odczyt się udał, ale nie udało się zgasić bitu, który ustawia logowanie w ME7. Przy " +
+                            "kolejnym cyklu kluczyka sterownik może zapisać kod P0602. Tej aplikacji nie da się " +
+                            "nim posłużyć do skasowania — potrzebne jest oprogramowanie posługujące się " +
+                            "protokołem programowania VAG.",
+                    )
+                }
+                return result.data
+            } finally {
+                try { s.Dispose() } catch (_: Exception) { }
+            }
+        } catch (e: vagsuite.flash.Me7ReadFailed) {
+            for (note in e.notes) j.lines.add(note)
+            throw java.io.IOException(
+                "Odczyt ME7 nie powiódł się: ${e.message}. " +
+                    if (e.flagCleared)
+                        "Bit ustawiany przez logowanie został zgaszony, więc w aucie nie zostaje nic po tej próbie."
+                    else
+                        "UWAGA: bitu ustawianego przez logowanie NIE udało się zgasić — przy kolejnym cyklu " +
+                            "kluczyka sterownik może zapisać kod P0602.",
+            )
+        } finally {
+            try { link.close() } catch (_: Exception) { }
+        }
+    }
+
     fun startRead() {
         val name = suggestEcuReadName()
         state.runJob("Odczyt pamięci sterownika…") {
             beginJob("Odczyt", isWrite = false)
             try {
-                val bytes = withCable("Odczyt pamięci sterownika — nie odłączaj niczego") { tester ->
-                    tester.DumpEdc15Flash(
+                val bytes = withCable("Odczyt pamięci sterownika — nie odłączaj niczego") { tester, id, transport ->
+                    if (id != null && id.certain && id.family == vagsuite.kline.EcuFamily.Me7) {
+                        readMe7(transport)
+                    } else tester.DumpEdc15Flash(
                         variant = variants[j.variantIndex],
                         filename = name,
                         onChecksumWarning = { message ->
@@ -365,7 +430,17 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         state.runJob("Zapis pamięci sterownika…") {
             beginJob("Zapis", isWrite = true)
             try {
-                withCable("Zapis pamięci sterownika — nie odłączaj niczego") { tester ->
+                withCable("Zapis pamięci sterownika — nie odłączaj niczego") { tester, id, _ ->
+                    // Zapis do ME7 nie jest zaimplementowany i nie wolno go udawać: w ME7 jego przerwanie
+                    // zostawia ustawiony bit zapisujący kod P0602, a wyjście z tego wymaga pełnej sekwencji
+                    // zamykającej z kasowaniem sektorów. Odczyt — owszem, zapis — nie.
+                    if (id != null && id.certain && id.family == vagsuite.kline.EcuFamily.Me7) {
+                        throw java.io.IOException(
+                            "Podłączony sterownik to " + id.label + ". Odczyt wsadu ME7 działa, ale ZAPIS nie " +
+                                "jest tu zaimplementowany — przerwany zapis ME7 zostawia w sterowniku stan, " +
+                                "z którego ta aplikacja nie umie wyjść. Do sterownika nie wysłano niczego.",
+                        )
+                    }
                     tester.LoadEdc15Flash(
                         variant = variants[j.variantIndex],
                         image = image,
