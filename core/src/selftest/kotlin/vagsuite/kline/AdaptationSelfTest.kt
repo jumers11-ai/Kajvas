@@ -306,5 +306,53 @@ fun main() {
         ck(sim.ProtocolErrors.isEmpty(), "zapis do pamięci bez błędów protokołu: ${sim.ProtocolErrors}")
     }
 
+    // ---- sonda zapisu do pamięci: odpowiada na pytanie, od którego zaczyna się strojenie na żywo
+    run {
+        // Tryb bezpieczny: zapisuje tę samą wartość, więc nic nie zmienia.
+        val sim = SimulatedKw1281Ecu().apply { RamAnswers = true; EngineStopped = true }
+        val safe = RamProbeSession({ sim }).Probe(0xC200, RamProbeSession.Mode.SameValue)
+        ck(safe.accepted, "sterownik przyjmuje blok zapisu w dozwolonym zakresie")
+        same(safe.landed, null, "tryb bezpieczny nie rozstrzyga, czy bajt doszedł — i tak to podaje")
+        ck(safe.restored, "nic nie było do przywracania")
+        same(sim.RamWrites[0xC200], safe.before, "pod adresem jest ta sama wartość co przed próbą")
+        ck(safe.verdict.contains("PRZYJĄŁ"), "wniosek mówi wprost: ${safe.verdict}")
+
+        // Tryb pełny: odwrócony bit, odczyt kontrolny, przywrócenie.
+        val sim2 = SimulatedKw1281Ecu().apply { RamAnswers = true; EngineStopped = true }
+        val before2 = sim2.RamByte(0xC200)
+        val full = RamProbeSession({ sim2 }).Probe(0xC200, RamProbeSession.Mode.FlipOneBit)
+        ck(full.accepted, "zapis przyjęty")
+        same(full.landed, true, "odczyt kontrolny potwierdza, że bajt się zmienił")
+        same(full.after, before2 xor 0x01, "i to dokładnie o jeden bit")
+        ck(full.restored, "poprzednia wartość przywrócona")
+        same(sim2.RamByte(0xC200), before2, "pod adresem jest z powrotem to, co było")
+        same(sim2.MemoryWrites, 2, "dwa zapisy: próbny i przywracający")
+
+        // Adres poza zakresem, w którym sterownik pozwala pisać: odmowa, nie awaria.
+        val sim3 = SimulatedKw1281Ecu().apply { RamAnswers = true; EngineStopped = true }
+        val denied = RamProbeSession({ sim3 }).Probe(0xC200, RamProbeSession.Mode.FlipOneBit)
+        ck(denied.accepted, "kontrola: w zakresie przyjmuje")
+        val sim4 = SimulatedKw1281Ecu().apply { RamAnswers = true; AllowMemoryWrite = false; EngineStopped = true }
+        val nak = RamProbeSession({ sim4 }).Probe(0xC200, RamProbeSession.Mode.FlipOneBit)
+        ck(!nak.accepted, "sterownik bez obsługi zapisu daje odmowę")
+        same(nak.landed, null, "przy odmowie nie ma czego sprawdzać odczytem")
+        same(sim4.MemoryWrites, 0, "i nic nie zostało zapisane")
+        ck(nak.verdict.contains("ODMÓWIŁ"), "wniosek nazywa rzecz po imieniu: ${nak.verdict}")
+
+        // Pracujący silnik: próba nie dochodzi do skutku.
+        val running = SimulatedKw1281Ecu().apply { RamAnswers = true }
+        var rpmRefusal: EngineRunningException? = null
+        try {
+            RamProbeSession({ running }).Probe(0xC200, RamProbeSession.Mode.FlipOneBit)
+        } catch (e: EngineRunningException) {
+            rpmRefusal = e
+        }
+        // Symulator domyślnie zgłasza w grupie 001 pracujący silnik, więc sonda MUSI odmówić zamiast pisać
+        // do pamięci pracującego sterownika. To jest odczyt, a nie ostrzeżenie w interfejsie.
+        ck(rpmRefusal != null, "przy pracującym silniku sonda odmawia")
+        ck(rpmRefusal!!.rpm > 100.0, "odmowa podaje odczytane obroty: ${rpmRefusal!!.rpm}")
+        same(running.MemoryWrites, 0, "i nie poszedł żaden zapis")
+    }
+
     println("AdaptationSelfTest OK ($checks sprawdzeń)")
 }

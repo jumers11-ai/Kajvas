@@ -29,6 +29,7 @@ sealed interface Screen {
     data object Faults : Screen
     data object Adaptation : Screen
     data object Obd : Screen
+    data object RamProbe : Screen
     data object Tools : Screen
     data class Hex(val address: Int) : Screen
 }

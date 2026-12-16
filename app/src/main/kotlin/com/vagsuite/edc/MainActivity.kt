@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vagsuite.edc.ui.EcuScreen
 import com.vagsuite.edc.ui.AdaptationScreen
 import com.vagsuite.edc.ui.ObdScreen
+import com.vagsuite.edc.ui.RamProbeScreen
 import com.vagsuite.edc.ui.FaultsScreen
 import com.vagsuite.edc.ui.FileScreen
 import com.vagsuite.edc.ui.HexScreen
@@ -197,6 +198,7 @@ private fun App(state: AppState = viewModel()) {
                 is Screen.Faults -> FaultsScreen(state, onImportLabels = { labelsLauncher.launch(arrayOf("*/*")) })
                 is Screen.Adaptation -> AdaptationScreen(state)
                 is Screen.Obd -> ObdScreen(state, onImportLabels = { labelsLauncher.launch(arrayOf("*/*")) })
+                is Screen.RamProbe -> RamProbeScreen(state)
                 is Screen.Tools -> ToolsScreen(state)
                 is Screen.Hex -> {
                     val session = state.session
@@ -254,7 +256,8 @@ private fun BottomBar(state: AppState) {
         NavTab(state, Screen.Ecu, "⇅", "Sterownik", enabled = idle,
             selected = state.screen is Screen.Ecu)
         NavTab(state, Screen.Tools, "⚙", "Narzędzia", enabled = idle,
-            selected = state.screen is Screen.Tools || state.screen is Screen.Hex || state.screen is Screen.LogViewer)
+            selected = state.screen is Screen.Tools || state.screen is Screen.Hex ||
+                state.screen is Screen.LogViewer || state.screen is Screen.RamProbe)
     }
 }
 

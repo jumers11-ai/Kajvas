@@ -40,6 +40,25 @@ Są dwa źródła i aplikacja ich nie miesza, bo na podstawie opisu usterki kupu
 
 Gdy opisu nie ma, aplikacja pisze dlaczego, zamiast zostawiać puste miejsce.
 
+### Strojenie na żywo — gdzie jesteśmy
+
+Strojenie na żywo (zmiana komórki mapy przy pracującym silniku, w RAM-ie, z powrotem do kalibracji z flasha po
+rozłączeniu) wymaga **trzech** rzeczy naraz:
+
+1. **Drogi zapisu do pamięci** — jest. KW1281 ma obok odczytu (blok 01) także zapis: **blok 0C**, adres
+   16-bitowy i do 255 bajtów. W EDC15P ta przestrzeń obejmuje RAM (C000–FDFF). Czy sterownik pozwoli pisać pod
+   danym adresem, odpowiada on sam — odmową albo jej brakiem. Narzędzia → **„Próba zapisu do pamięci”** o to pyta:
+   odczyt przed zapisem, zapis, odczyt kontrolny, przywrócenie poprzedniej wartości. Tryb domyślny zapisuje
+   **tę samą wartość**, która tam jest, więc nie zmienia niczego nawet na chwilę; tryb z odwróconym bitem
+   rozstrzyga dodatkowo, czy zapis faktycznie dochodzi. Przy pracującym silniku próba jest odmawiana — i jest to
+   odczyt obrotów z bloku 001, a nie ostrzeżenie do zignorowania.
+2. **Miejsca w RAM-ie na mapę** — EDC15P ma około 16 KB RAM-u i prawie cały jest zajęty. Mapa 16×16 słów to
+   512 bajtów plus osie, więc realnie mieści się jedna, może dwie małe mapy — nie cała kalibracja.
+3. **Łatki w oprogramowaniu sterownika** — **tego jeszcze nie ma**. EDC15 czyta mapy z flasha, więc bez łatki,
+   która przekieruje odczyt konkretnej mapy na bufor w RAM-ie, sam zapis do RAM-u mapy nie zmieni. Łatka musi też
+   bezpiecznie wracać do flasha, gdy bufor nie jest zainicjowany — inaczej po restarcie silnik czytałby śmieci.
+   Jest przypisana do wersji oprogramowania i wymaga sprawdzenia na stanowisku, nie w aucie.
+
 ### Tempo odczytu na żywo
 
 Zmierzone, nie oszacowane: jeden odczyt grupy to 60 bajtów w obie strony (z echem kabla), czyli przy 9600 bodach

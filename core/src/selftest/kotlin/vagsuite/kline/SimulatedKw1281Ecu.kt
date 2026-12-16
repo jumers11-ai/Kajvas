@@ -312,8 +312,16 @@ class SimulatedKw1281Ecu : SerialTransport {
         0xF6 to byteArrayOf(0x01, 0x02, 0x41)                       // the binary coding block
     )
 
+    /**
+     * Silnik zatrzymany: grupa 001 zgłasza zerowe obroty.
+     *
+     * Potrzebne do testów sondy zapisu pamięci, która przy pracujących obrotach MUSI odmówić — a symulator
+     * domyślnie zgłasza 620 obr/min.
+     */
+    @Volatile var EngineStopped = false
+
     fun GroupTriplets(g: Int): IntArray? = when (g) {
-        1 -> intArrayOf(0x01, 100, 31, 0x21, 200, 50, 0x22, 100, 148, 0x05, 10, 120)
+        1 -> intArrayOf(0x01, if (EngineStopped) 0 else 100, 31, 0x21, 200, 50, 0x22, 100, 148, 0x05, 10, 120)
         2 -> intArrayOf(0x01, 100, 35, 0x06, 100, 140, 0x07, 100, 50, 0x12, 100, 25)
         3 -> intArrayOf(0x04, 10, 137, 0x17, 128, 64, 0x27, 100, 128, 0x31, 10, 40)
         else -> null

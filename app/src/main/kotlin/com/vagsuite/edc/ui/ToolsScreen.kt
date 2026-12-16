@@ -64,6 +64,20 @@ fun ToolsScreen(state: AppState) {
 
         ScreenHeader("Narzędzia", "Kalkulatory, dekoder VIN i podglądy")
 
+        SectionCard("Strojenie na żywo — pierwszy krok") {
+            Text(
+                "Sprawdzenie, czy sterownik w ogóle przyjmuje zapis do pamięci. To pierwsza z trzech rzeczy, " +
+                    "których wymaga strojenie na żywo; dwie pozostałe to miejsce w RAM-ie na mapę i łatka, " +
+                    "która każe sterownikowi czytać ją z RAM-u zamiast z flasha.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = { state.goRoot(Screen.RamProbe) },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text("Próba zapisu do pamięci", style = MaterialTheme.typography.labelLarge) }
+        }
+
         SectionCard("Podglądy") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
