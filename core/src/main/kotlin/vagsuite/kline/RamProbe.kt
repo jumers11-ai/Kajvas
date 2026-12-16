@@ -42,6 +42,31 @@ class RamProbeResult(
     private fun hex4(v: Int) = String.format(Locale.ROOT, "%04X", v and 0xFFFF)
 }
 
+/**
+ * Wynik skanu: pod którymi adresami sterownik pozwolił czytać pamięć.
+ *
+ * Pusta lista przy sensownym zakresie znaczy najpewniej, że ten sterownik nie obsługuje bloku odczytu pamięci —
+ * a wtedy strojenie na żywo tą drogą odpada niezależnie od adresu.
+ */
+class RamScanResult(
+    val readable: List<Int>,
+    val tried: Int,
+    val loginAccepted: Boolean,
+    val ecu: String,
+) {
+    val verdict: String
+        get() = when {
+            readable.isEmpty() ->
+                "Pod żadnym z $tried sprawdzonych adresów sterownik nie pozwolił czytać pamięci. Najpewniej nie " +
+                    "obsługuje bloku 01 w ogóle — wtedy strojenie na żywo tą drogą odpada niezależnie od adresu."
+            readable.size == tried ->
+                "Odczyt przeszedł pod wszystkimi $tried sprawdzonymi adresami — droga do pamięci jest otwarta."
+            else ->
+                "Odczyt przeszedł pod ${readable.size} z $tried sprawdzonych adresów: część pamięci jest " +
+                    "chroniona, część dostępna."
+        }
+}
+
 /** Sterownik pracuje — próba zapisu do pamięci przy pracującym silniku jest odmawiana. */
 class EngineRunningException(val rpm: Double) :
     Exception("silnik pracuje (" + String.format(Locale.ROOT, "%.0f", rpm) + " obr/min)")
@@ -90,10 +115,81 @@ class RamProbeSession(
     private val trace = java.util.ArrayDeque<String>()
 
     /**
+     * Skan: pod którymi adresami sterownik w ogóle pozwala CZYTAĆ pamięć.
+     *
+     * Sam odczyt niczego nie zmienia, więc skan jest bezpieczny — a odpowiada na pytanie, którego pojedyncza
+     * próba nie rozstrzyga. Odmowa pod jednym adresem może znaczyć „ten adres jest chroniony" albo „ten
+     * sterownik nie obsługuje bloku odczytu pamięci w ogóle". Dopiero wynik z całego zakresu to rozróżnia:
+     * żaden adres = bloku nie ma, część adresów = reszta jest chroniona.
+     *
+     * @param from pierwszy adres.
+     * @param to ostatni adres.
+     * @param samples ile adresów sprawdzić (rozłożonych równomiernie); skan ma być krótki, nie wyczerpujący.
+     * @param login kod logowania i kod warsztatu, gdy sterownik wymaga zalogowania przed odczytem pamięci.
+     */
+    fun Scan(
+        from: Int,
+        to: Int,
+        samples: Int = 32,
+        login: Pair<Int, Int>? = null,
+        onProgress: ((Int, Int) -> Unit)? = null,
+    ): RamScanResult {
+        val link = KLineLink(openPort(), 9600, true, false)
+        try {
+            if (TraceSink != null) link.Trace = { line -> addTrace(line) }
+            val quiet = System.nanoTime()
+            while (link.TryReadByte(300) >= 0 && (System.nanoTime() - quiet) / 1_000_000L < 6000L) { }
+
+            val s = KLineConnect.Open(link, address, false, false)
+            if (s !is Kw1281Session) {
+                try { s.Dispose() } catch (_: Exception) { }
+                throw KLineException("odczyt pamięci blokiem 01 to funkcja KW1281, a ten sterownik odpowiada " + s.Protocol)
+            }
+            try {
+                val text = ArrayList<String>()
+                for (l in s.Identify()) if (l.isNotBlank()) text.add(l.trim())
+                val ecu = text.joinToString("  ")
+                Log?.invoke("Sterownik: $ecu")
+
+                var loggedIn = false
+                if (login != null) {
+                    loggedIn = s.Login(login.first, login.second) != null
+                    Log?.invoke(if (loggedIn) "Logowanie przyjęte." else "Logowanie ODRZUCONE.")
+                }
+
+                val lo = minOf(from, to) and 0xFFFF
+                val hi = maxOf(from, to) and 0xFFFF
+                val n = samples.coerceIn(1, 128)
+                val stride = if (n <= 1) 0 else ((hi - lo) / (n - 1)).coerceAtLeast(1)
+                val readable = ArrayList<Int>()
+                var tried = 0
+                for (i in 0 until n) {
+                    val at = (lo + i * stride) and 0xFFFF
+                    if (at > hi) break
+                    tried++
+                    val got = try { s.ReadRam(at, 1) } catch (e: KLineException) { null }
+                    if (got != null) readable.add(at)
+                    onProgress?.invoke(tried, n)
+                }
+                Log?.invoke("Sprawdzono $tried adresów, odczyt przeszedł pod ${readable.size}.")
+                return RamScanResult(readable, tried, loggedIn, ecu)
+            } finally {
+                try { s.Dispose() } catch (_: Exception) { }
+            }
+        } catch (e: Throwable) {
+            dumpTrace(e.message ?: e.toString())
+            throw e
+        } finally {
+            try { link.close() } catch (_: Exception) { }
+        }
+    }
+
+    /**
      * @param at adres 16-bitowy do sprawdzenia.
+     * @param login kod logowania i kod warsztatu, gdy sterownik wymaga zalogowania przed dostępem do pamięci.
      * @throws EngineRunningException gdy silnik pracuje.
      */
-    fun Probe(at: Int, mode: Mode = Mode.SameValue): RamProbeResult {
+    fun Probe(at: Int, mode: Mode = Mode.SameValue, login: Pair<Int, Int>? = null): RamProbeResult {
         val link = KLineLink(openPort(), 9600, true, false)
         try {
             if (TraceSink != null) link.Trace = { line -> addTrace(line) }
@@ -115,6 +211,11 @@ class RamProbeSession(
                 val rpm = EngineRpm(s)
                 Log?.invoke(String.format(Locale.ROOT, "Obroty silnika: %.0f", rpm))
                 if (rpm > 100.0) throw EngineRunningException(rpm)
+
+                if (login != null) {
+                    val ok = s.Login(login.first, login.second) != null
+                    Log?.invoke(if (ok) "Logowanie przyjęte." else "Logowanie ODRZUCONE — odczyt pewnie się nie uda.")
+                }
 
                 val before = s.ReadRam(at, 1)
                     ?: throw KLineException(

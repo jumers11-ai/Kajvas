@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import vagsuite.kline.EngineRunningException
 import vagsuite.kline.RamProbeResult
 import vagsuite.kline.RamProbeSession
+import vagsuite.kline.RamScanResult
 
 /**
  * Sprawdzenie, czy sterownik przyjmuje zapis do pamięci — pierwszy krok w stronę strojenia na żywo.
@@ -51,7 +52,15 @@ fun RamProbeScreen(state: AppState) {
     var addressText by remember { mutableStateOf("") }
     var flipBit by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<RamProbeResult?>(null) }
+    var scan by remember { mutableStateOf<RamScanResult?>(null) }
+    var useLogin by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+
+    val login = if (useLogin) {
+        val code = state.loginCode.trim().toIntOrNull()
+        val shop = state.workshopCode.trim().toIntOrNull()
+        if (code != null && shop != null) code to shop else null
+    } else null
 
     val address = addressText.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)
         ?.takeIf { it in 0..0xFFFF }
@@ -150,12 +159,79 @@ fun RamProbeScreen(state: AppState) {
             }
         }
 
+        SectionCard("Zanim sprawdzisz pojedynczy adres") {
+            Text(
+                "Odmowa pod jednym adresem nie mowi, czy chroniony jest ten adres, czy sterownik nie obsluguje " +
+                    "odczytu pamieci w ogole. Skan sprawdza caly zakres C000\u2013FDFF samym ODCZYTEM, wiec " +
+                    "niczego nie zmienia, i te dwie rzeczy rozroznia: zaden adres \u2014 bloku nie ma, " +
+                    "czesc adresow \u2014 reszta jest chroniona.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Switch(checked = useLogin, onCheckedChange = { useLogin = it })
+                Text(
+                    "Zaloguj sie kodem przed dostepem do pamieci",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (useLogin) {
+                Text(
+                    if (login != null)
+                        "Uzyje kodu " + state.loginCode + " i kodu warsztatu " + state.workshopCode +
+                            " (zmienisz je na ekranie Adaptacje)."
+                    else
+                        "Brakuje kodu logowania albo kodu warsztatu \u2014 ustaw je na ekranie Adaptacje.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (login != null) MaterialTheme.colorScheme.onSurfaceVariant else WarnAmber,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            OutlinedButton(
+                enabled = !LiveBus.running && state.busy == null && state.interfaceKind.rawKLine &&
+                    (!useLogin || login != null),
+                onClick = {
+                    result = null
+                    scan = null
+                    problem = null
+                    state.runJob("Skanowanie pamieci\u2026") {
+                        val outcome = withContext(Dispatchers.IO) {
+                            try {
+                                val denied = UsbConnector.ensurePermission(context)
+                                if (denied != null) return@withContext Result.failure(java.io.IOException(denied))
+                                val session = RamProbeSession({ UsbConnector.open(context) }, state.moduleAddress)
+                                session.Log = { line -> state.liveLines.add(line) }
+                                Result.success(session.Scan(0xC000, 0xFDFF, 32, login))
+                            } catch (e: Throwable) {
+                                Result.failure(e)
+                            }
+                        }
+                        outcome.fold(
+                            onSuccess = { r ->
+                                scan = r
+                                state.logLine(r.verdict)
+                                if (r.readable.isNotEmpty() && addressText.isBlank()) {
+                                    addressText = "%04X".format(r.readable.first())
+                                }
+                            },
+                            onFailure = { e ->
+                                problem = e.message ?: "Skan nie doszedl do skutku."
+                                state.logLine(problem ?: "", error = true)
+                            },
+                        )
+                    }
+                },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text("Przeskanuj pamiec (tylko odczyt)", style = MaterialTheme.typography.labelLarge) }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(
                 enabled = address != null && !LiveBus.running && state.busy == null &&
                     state.interfaceKind.rawKLine,
                 onClick = {
                     result = null
+                    scan = null
                     problem = null
                     val at = address ?: return@Button
                     state.runJob("Próba zapisu do pamięci…") {
@@ -171,6 +247,7 @@ fun RamProbeScreen(state: AppState) {
                                         at,
                                         if (flipBit) RamProbeSession.Mode.FlipOneBit
                                         else RamProbeSession.Mode.SameValue,
+                                        login,
                                     ),
                                 )
                             } catch (e: Throwable) {
@@ -214,6 +291,40 @@ fun RamProbeScreen(state: AppState) {
         problem?.let { text ->
             SectionCard("Nie wykonano", accent = FailRed) {
                 Text(text, style = MaterialTheme.typography.bodyMedium, color = FailRed)
+            }
+        }
+
+        scan?.let { r ->
+            SectionCard(
+                "Wynik skanu",
+                accent = if (r.readable.isEmpty()) WarnAmber else OkGreen,
+                trailing = {
+                    StatusPill(
+                        r.readable.size.toString() + "/" + r.tried,
+                        if (r.readable.isEmpty()) WarnAmber else OkGreen,
+                    )
+                },
+            ) {
+                Text(r.verdict, style = MaterialTheme.typography.bodyMedium)
+                if (r.loginAccepted) KeyValue("Logowanie", "przyjete", valueColor = OkGreen)
+                if (r.readable.isNotEmpty()) {
+                    KeyValue("Pierwszy czytelny", "%04X".format(r.readable.first()))
+                    KeyValue("Ostatni czytelny", "%04X".format(r.readable.last()))
+                    Text(
+                        r.readable.joinToString(" ") { "%04X".format(it) },
+                        style = TechStyle,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                } else {
+                    Text(
+                        "Jesli nie probowales jeszcze z logowaniem, wlacz je powyzej i przeskanuj jeszcze raz: " +
+                            "czesc sterownikow oddaje pamiec dopiero po zalogowaniu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                if (r.ecu.isNotBlank()) Text(r.ecu, style = TechStyle, modifier = Modifier.padding(top = 4.dp))
             }
         }
 

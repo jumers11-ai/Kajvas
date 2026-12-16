@@ -354,5 +354,30 @@ fun main() {
         same(running.MemoryWrites, 0, "i nie poszedł żaden zapis")
     }
 
+    // ---- skan pamięci: rozróżnia „ten adres chroniony" od „tego bloku w ogóle nie ma"
+    run {
+        // Sterownik, który bloku odczytu pamięci nie obsługuje — tak zachował się sterownik użytkownika.
+        val none = SimulatedKw1281Ecu().apply { RamAnswers = false; EngineStopped = true }
+        val r1 = RamProbeSession({ none }).Scan(0xC000, 0xFDFF, samples = 8)
+        same(r1.readable.size, 0, "żaden adres nie odpowiedział")
+        same(r1.tried, 8, "sprawdzono zadaną liczbę adresów")
+        ck(r1.verdict.contains("nie obsługuje bloku 01"), "wniosek nazywa przyczynę: ${r1.verdict}")
+
+        // Sterownik, który odczyt obsługuje.
+        val ok = SimulatedKw1281Ecu().apply { RamAnswers = true; EngineStopped = true }
+        val r2 = RamProbeSession({ ok }).Scan(0xC000, 0xFDFF, samples = 8)
+        same(r2.readable.size, 8, "wszystkie adresy odpowiedziały")
+        ck(r2.verdict.contains("otwarta"), "wniosek: ${r2.verdict}")
+        ck(r2.readable.first() >= 0xC000 && r2.readable.last() <= 0xFDFF, "adresy mieszczą się w zakresie")
+
+        // Pojedyncza próba z logowaniem: logowanie idzie przed odczytem.
+        val withLogin = SimulatedKw1281Ecu().apply { RamAnswers = true; EngineStopped = true }
+        val probe = RamProbeSession({ withLogin }).Probe(
+            0xC200, RamProbeSession.Mode.SameValue, login = withLogin.LoginCode to 0x010203,
+        )
+        ck(probe.accepted, "po zalogowaniu próba przechodzi")
+        ck(withLogin.LoginAttempts >= 1, "logowanie faktycznie poszło przed odczytem")
+    }
+
     println("AdaptationSelfTest OK ($checks sprawdzeń)")
 }
