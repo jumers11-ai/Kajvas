@@ -40,9 +40,17 @@ Są dwa źródła i aplikacja ich nie miesza, bo na podstawie opisu usterki kupu
 
 Gdy opisu nie ma, aplikacja pisze dlaczego, zamiast zostawiać puste miejsce.
 
-### Starsze i nowsze sterowniki
+### Rodziny sterowników
 
-Przełącznik w karcie sterownika wybiera sposób wybudzenia: **5-bodowe** dla EDC15 i starszych (KW1281) albo **szybkie** dla EDC16 i nowszych (KWP2000). Jest osobny, a nie automatyczny, bo EDC15 wybudzenia szybkiego nie znosi, a EDC16 po zimnym starcie bywa głuchy na 5-bodowe — zgadywanie kończyłoby się komunikatem „brak odpowiedzi" bez wskazówki, co zmienić. Odczyt bloków, pamięć błędów i adaptacje działają w obu protokołach.
+W karcie sterownika wybiera się rodzinę, bo od niej zależy sposób wybudzenia i protokół. Wybór jest świadomy, a nie automatyczny: pomyłka kończy się ciszą na magistrali, a zgadywanie zostawiłoby komunikat „brak odpowiedzi" bez wskazówki, co zmienić.
+
+| Rodzina | Jak się łączy | Czego dotyczy |
+| --- | --- | --- |
+| **EDC15 i pozostałe sterowniki** | wybudzenie 5-bodowe, KW1281 | EDC15, skrzynia, ABS, komfort… — **a także benzynowe ME7 pod adresem 01**, bo ono również odpowiada KW1281. Diagnostykę ME7 (bloki pomiarowe, pamięć błędów, adaptacje) robi się właśnie tu. |
+| **EDC16 i nowsze** | wybudzenie szybkie (ISO 14230), KWP2000 | EDC16 po zimnym starcie bywa głuchy na wybudzenie 5-bodowe, a EDC15 z kolei nie znosi szybkiego. |
+| **ME7 w trybie KWP2000** | pod adresem **11** część wsadów odpowiada KWP2000 od razu; pod **01** trzeba przejść przez KW1281, zakończyć sesję i wybudzić powtórnie — co działa **wyłącznie przy zatrzymanym silniku** | tryb do pracy na wsadzie ME7. Są wsady mające tylko jedno z tych wejść, więc gdy jedno milczy, drugie bywa właściwe. |
+
+Odczyt bloków, pamięć błędów i adaptacje działają w każdej z nich — adaptacje blokami KW1281 albo procedurami KWP2000, zależnie od tego, czym sterownik odpowiedział.
 
 ### Interfejsy
 

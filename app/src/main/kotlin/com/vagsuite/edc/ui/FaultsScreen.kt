@@ -76,7 +76,7 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
             }
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val session = FaultCodeSession({ UsbConnector.open(context) }, state.moduleAddress, state.fastInit)
+                    val session = FaultCodeSession({ UsbConnector.open(context) }, state.moduleAddress, state.ecuFamily)
                     session.Log = { line -> state.liveLines.add(line) }
                     session.TraceSink = { text -> state.liveLines.add("Zrzut K-line:\n$text") }
                     if (clear) session.Clear() else session.Read()

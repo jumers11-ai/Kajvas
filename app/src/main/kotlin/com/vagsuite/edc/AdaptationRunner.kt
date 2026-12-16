@@ -38,7 +38,7 @@ object AdaptationRunner {
 
         val address = state.moduleAddress
         val label = moduleLabelPl(address)
-        val session = AdaptationSession({ UsbConnector.open(context) }, address, state.fastInit)
+        val session = AdaptationSession({ UsbConnector.open(context) }, address, state.ecuFamily)
         session.TraceSink = { text -> state.adaptLines.add("Zrzut K-line:\n$text") }
 
         val listener = object : AdaptationSession.Listener {

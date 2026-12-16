@@ -156,7 +156,7 @@ fun main() {
             LongIdent9B = true
         }
         val rec16 = Recorder()
-        val s16 = AdaptationSession({ edc16 }, 0x01)
+        val s16 = AdaptationSession({ edc16 }, 0x01, EcuFamily.Edc16)
         s16.Start(rec16)
         ck(rec16.await("connected"), "sesja na EDC16 się otwiera: ${rec16.events}")
         same(s16.Protocol, "KWP2000", "sesja wie, jakim protokołem rozmawia")
@@ -210,6 +210,39 @@ fun main() {
         ck(rec16.await("closed"), "sesja EDC16 zamyka się na żądanie")
         ck(edc16.ProtocolErrors.isEmpty(), "cała sesja EDC16 bez błędów protokołu: ${edc16.ProtocolErrors}")
     }
+
+    // ---- ME7 pod adresem 11: KWP2000 wprost, bez przechodzenia przez KW1281
+    run {
+        val me7 = SimulatedKw1281Ecu().apply {
+            Address = 0x11
+            ExpectedKwpBaud = 9600
+            WakeScript.addLast(SimulatedKw1281Ecu.Wake.KWP2031)
+            Channels[1] = 4096
+            LongIdent9B = true
+            SecurityNeededToSave = false
+        }
+        val rec7 = Recorder()
+        val s7 = AdaptationSession({ me7 }, 0x11, EcuFamily.Me7)
+        s7.Start(rec7)
+        ck(rec7.await("connected"), "ME7 pod adresem 11 łączy się: ${rec7.events}")
+        same(s7.Protocol, "KWP2000", "i odpowiada KWP2000 od razu")
+        ck(me7.WakeLog.any { it.startsWith("address 11") }, "adres 11 poszedł w wybudzeniu: ${me7.WakeLog}")
+        ck(!me7.FastInitSeen, "ME7 nie jest budzony szybkim wybudzeniem — to droga EDC16")
+        s7.Read(1)
+        ck(rec7.await("read 1=4096"), "odczyt kanału na ME7: ${rec7.events}")
+        s7.Stop()
+        ck(rec7.await("closed"), "sesja ME7 zamyka się")
+        ck(me7.ProtocolErrors.isEmpty(), "sesja ME7 bez błędów protokołu: ${me7.ProtocolErrors}")
+    }
+
+    // ---- rodziny: co z czego wynika
+    ck(!EcuFamily.Edc15.fastInit, "EDC15 budzi się 5-bodowo")
+    ck(EcuFamily.Edc16.fastInit, "EDC16 budzi się szybko")
+    ck(!EcuFamily.Me7.fastInit, "ME7 też 5-bodowo, tylko pod innym adresem albo z przejściem przez KW1281")
+    ck(!EcuFamily.Edc15.expectsKwp2000, "po EDC15 spodziewamy się KW1281")
+    ck(EcuFamily.Me7.expectsKwp2000, "po ME7 w tym trybie spodziewamy się KWP2000")
+    same(EcuConnect.DefaultEngineAddress(EcuFamily.Me7), 0x11, "domyślny adres ME7 to 11")
+    same(EcuConnect.DefaultEngineAddress(EcuFamily.Edc15), 0x01, "a dla EDC15 to 01")
 
     println("AdaptationSelfTest OK ($checks sprawdzeń)")
 }

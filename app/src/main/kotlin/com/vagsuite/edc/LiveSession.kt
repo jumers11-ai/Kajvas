@@ -55,7 +55,7 @@ object LiveSession {
         val engine = state.isEngineModule
         val label = moduleLabelPl(address)
 
-        val r = LiveReader({ UsbConnector.open(context) }, groups, address, state.fastInit)
+        val r = LiveReader({ UsbConnector.open(context) }, groups, address, state.ecuFamily)
         // Grupa 96 w sterowniku z łatką to surowy blok RAM-u: rozkodowuje się wyłącznie tą samą listą zmiennych,
         // z której zbudowano łatkę (fastdiag_vars.txt, dołączony do aplikacji) — czyli tylko dla silnika.
         // Tryb podstawowy to blok 28, a grupa szybka to własny blok załatanego sterownika — nie da się ich

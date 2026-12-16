@@ -587,19 +587,32 @@ class AppState(app: Application) : AndroidViewModel(app) {
         vagsuite.io.InterfaceLimits.needsRawKLine(interfaceKind, what)
 
     /**
-     * Wybudzenie szybkie (ISO 14230) zamiast 5-bodowego — tryb dla nowszych sterowników, przede wszystkim EDC16.
+     * Rodzina sterownika: EDC15 (i ME7 w diagnostyce), EDC16 albo ME7 w trybie KWP2000.
      *
-     * Osobny przełącznik, a nie automat, bo pomyłka w jedną stronę daje tylko brak odpowiedzi: EDC15 też
-     * odpowiada pod adresem 01, ale wybudzenia szybkiego nie znosi, a EDC16 po zimnym starcie bywa głuchy na
-     * 5-bodowe. Zgadywanie za użytkownika kończyłoby się komunikatem „brak odpowiedzi" bez wskazówki, co zmienić.
+     * Wybór jest świadomy, a nie zgadywany: te sterowniki odpowiadają na różne sposoby wybudzenia, a pomyłka
+     * kończy się ciszą na magistrali bez wskazówki, co zmienić. Wartość zapisana wcześniejszą wersją aplikacji
+     * (sam przełącznik wybudzenia szybkiego) jest wczytywana jako EDC16.
      */
-    var fastInit: Boolean by mutableStateOf(prefs.getBoolean("fastInit", false))
+    var ecuFamily: vagsuite.kline.EcuFamily by mutableStateOf(
+        runCatching {
+            vagsuite.kline.EcuFamily.valueOf(
+                prefs.getString(
+                    "ecuFamily",
+                    if (prefs.getBoolean("fastInit", false)) "Edc16" else "Edc15",
+                ) ?: "Edc15",
+            )
+        }.getOrDefault(vagsuite.kline.EcuFamily.Edc15),
+    )
         private set
 
-    @JvmName("applyFastInit")
-    fun setFastInit(v: Boolean) {
-        fastInit = v
-        prefs.edit().putBoolean("fastInit", v).apply()
+    @JvmName("applyEcuFamily")
+    fun setEcuFamily(v: vagsuite.kline.EcuFamily) {
+        if (v == ecuFamily) return
+        ecuFamily = v
+        prefs.edit().putString("ecuFamily", v.name).apply()
+        // ME7 w trybie KWP2000 odpowiada pod innym adresem niż reszta, więc wybór rodziny podstawia adres, od
+        // którego warto zacząć — ręcznie można go potem zmienić.
+        setModuleAddress(vagsuite.kline.EcuConnect.DefaultEngineAddress(v))
     }
 
     // ------------------------------------------------------------------ opisy kodów usterek

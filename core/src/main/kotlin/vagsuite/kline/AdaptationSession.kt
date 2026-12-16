@@ -23,13 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AdaptationSession(
     private val openPort: () -> SerialTransport,
     private val address: Int = EcuModules.EngineAddress,
-    /**
-     * Wybudzenie szybkie (ISO 14230) zamiast 5-bodowego.
-     *
-     * Potrzebne przy nowszych sterownikach EDC16, które po zimnym starcie ignorują wybudzenie 5-bodowe.
-     * Dla EDC15 musi zostać wyłączone: on też odpowiada pod adresem 01, ale wybudzenia szybkiego nie znosi.
-     */
-    private val fastInit: Boolean = false,
+    /** Rodzina sterownika — decyduje o sposobie wybudzenia i oczekiwanym protokole; patrz [EcuFamily]. */
+    private val family: EcuFamily = EcuFamily.Edc15,
 ) {
 
     /** What the session reports back. Every callback runs on the session's own thread. */
@@ -137,7 +132,7 @@ class AdaptationSession(
             while (lk.TryReadByte(300) >= 0 && (System.nanoTime() - quiet) / 1_000_000L < 6000L) busy++
             if (busy > 0) addTrace("$busy byte(s) on the line before the wake-up")
 
-            val s = KLineConnect.Open(lk, address, fastInit, false)
+            val s = EcuConnect.Open(lk, address, family)
             if (s !is Kw1281Session && s !is Kwp2000Session) {
                 try { s.Dispose() } catch (_: Exception) { }
                 throw KLineException("this controller answers " + s.Protocol + "; adaptation is not implemented for it")

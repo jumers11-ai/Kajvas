@@ -189,29 +189,62 @@ fun ModuleCard(state: AppState) {
                 Text("Zmień…", style = MaterialTheme.typography.labelLarge)
             }
         }
-        // Wybudzenie: 5-bodowe (EDC15 i starsze) albo szybkie (EDC16 i nowsze). Osobny przełącznik, bo pomyłka
-        // daje tylko brak odpowiedzi, a automat zostawiłby użytkownika z komunikatem bez wskazówki.
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Switch(
-                checked = state.fastInit,
-                onCheckedChange = { state.setFastInit(it) },
-                enabled = !running,
-            )
-            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                Text(
-                    if (state.fastInit) "Nowszy sterownik (EDC16, KWP2000)" else "Starszy sterownik (EDC15, KW1281)",
-                    style = MaterialTheme.typography.bodyMedium,
+        // Rodzina sterownika decyduje o sposobie wybudzenia i oczekiwanym protokole. Wybór jest świadomy, bo
+        // pomyłka kończy się ciszą na magistrali, a automat zostawiłby użytkownika z komunikatem bez wskazówki.
+        Text(
+            "Rodzina sterownika",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        for (f in vagsuite.kline.EcuFamily.entries) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(enabled = !running) { state.setEcuFamily(f) }
+                    .padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = f == state.ecuFamily,
+                    enabled = !running,
+                    onClick = { state.setEcuFamily(f) },
                 )
-                Text(
-                    if (state.fastInit)
-                        "Wybudzenie szybkie. Włącz dla EDC16 i nowszych — po zimnym starcie bywają głuche na " +
-                            "wybudzenie 5-bodowe."
-                    else
-                        "Wybudzenie 5-bodowe. EDC15 nie znosi szybkiego, więc dla niego zostaw wyłączone.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                    Text(
+                        when (f) {
+                            vagsuite.kline.EcuFamily.Edc15 -> "EDC15 i pozostałe sterowniki (KW1281)"
+                            vagsuite.kline.EcuFamily.Edc16 -> "EDC16 i nowsze (KWP2000)"
+                            vagsuite.kline.EcuFamily.Me7 -> "ME7 w trybie KWP2000"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        when (f) {
+                            vagsuite.kline.EcuFamily.Edc15 ->
+                                "Wybudzenie 5-bodowe. Tak odpowiada też benzynowe ME7 pod adresem 01 — " +
+                                    "diagnostykę ME7 rób właśnie w tym trybie."
+                            vagsuite.kline.EcuFamily.Edc16 ->
+                                "Wybudzenie szybkie. EDC15 go nie znosi, a EDC16 po zimnym starcie bywa głuchy " +
+                                    "na 5-bodowe."
+                            vagsuite.kline.EcuFamily.Me7 ->
+                                "Dla pracy na wsadzie ME7. Pod adresem 11 część wsadów odpowiada KWP2000 od " +
+                                    "razu; pod 01 trzeba przejść przez KW1281 i wybudzić powtórnie, co działa " +
+                                    "tylko przy ZATRZYMANYM silniku."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+        }
+        if (state.ecuFamily == vagsuite.kline.EcuFamily.Me7) {
+            Text(
+                "Są wsady ME7, które mają tylko jedno z tych wejść. Gdy pod adresem 11 nic nie odpowiada, " +
+                    "wpisz 01 — i odwrotnie.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
         if (running) {
             Text(
