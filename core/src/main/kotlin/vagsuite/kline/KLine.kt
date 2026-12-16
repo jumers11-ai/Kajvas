@@ -720,6 +720,34 @@ class Kw1281Session(private val link: KLineLink) : IKLineSession {
      * KW1281 ReadRam (block 01: count, address high, low). Returns the bytes (answer FE),
      * or null when the ECU refuses (NAK 0A, typically: needs a login).
      */
+    /**
+     * Zapis do pamięci (blok 0C, w kw1281test „WriteRomEeprom"): licznik, adres 16-bitowy i bajty.
+     *
+     * Przestrzeń adresowa jest ta sama co w [ReadRam], a w EDC15P obejmuje RAM (0xC000..0xFDFF). Czy sterownik
+     * POZWOLI pisać pod konkretnym adresem, jest pytaniem o jego oprogramowanie, nie o protokół — odpowiada na
+     * nie sam, odmową (NAK) albo jej brakiem. Dlatego ta funkcja niczego nie obiecuje: zwraca to, co odpowiedział.
+     *
+     * Nazwa jest celowo ogólna. Nazwanie tego „WriteRam" sugerowałoby, że wiadomo, dokąd ten blok sięga w danym
+     * sterowniku — a to jest dokładnie ta rzecz, której się nie wie przed sprawdzeniem.
+     *
+     * @return true, gdy sterownik potwierdził zapis; false, gdy odmówił.
+     */
+    fun WriteMemory(address: Int, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty() || bytes.size > 255) throw IllegalArgumentException("1..255 bajtów")
+        val data = IntArray(bytes.size + 3)
+        data[0] = bytes.size
+        data[1] = (address shr 8) and 0xFF
+        data[2] = address and 0xFF
+        for (i in bytes.indices) data[i + 3] = bytes.u8(i)
+        SendBlock(0x0C, *data)
+        while (true) {
+            val blk = ReceiveBlock()
+            if (blk.Title == 0x09) return true          // ACK: przyjęte
+            if (blk.Title == 0x0A) return false         // NAK: sterownik nie pozwala pisać pod tym adresem
+            SendBlock(0x09)
+        }
+    }
+
     fun ReadRam(address: Int, count: Int): ByteArray? {
         SendBlock(0x01, count, (address shr 8) and 0xFF, address and 0xFF)
         val blk = ReceiveBlock()

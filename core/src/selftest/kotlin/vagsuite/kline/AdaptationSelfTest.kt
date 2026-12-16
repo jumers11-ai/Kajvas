@@ -269,5 +269,42 @@ fun main() {
         same(cls("EDC16 MOTRONIC", protocol = "KWP2000").family, EcuFamily.Edc16, "EDC16 wygrywa z MOTRONIC")
     }
 
+    // ---- zapis do pamięci (blok 0C): podstawa, bez której nie ma mowy o strojeniu na żywo
+    run {
+        val sim = SimulatedKw1281Ecu().apply { RamAnswers = true }
+        val link = KLineLink(sim, 9600, true, false)
+        val s = KLineConnect.Open(link, 0x01, false, false) as Kw1281Session
+
+        // Odczyt przed zapisem: bez niego nie wiadomo, co się nadpisuje i nie ma czym tego cofnąć.
+        val before = s.ReadRam(0xC100, 4)
+        ck(before != null && before.size == 4, "odczyt RAM-u działa")
+
+        val ok = s.WriteMemory(0xC100, byteArrayOf(0x11, 0x22, 0x33, 0x44))
+        ck(ok, "sterownik przyjął zapis w dozwolonym zakresie")
+        same(sim.MemoryWrites, 1, "dokładnie jeden zapis")
+
+        // Odczyt kontrolny — jedyny dowód, że zapis doszedł tam, gdzie miał.
+        val after = s.ReadRam(0xC100, 4)
+        same(after?.toList()?.map { it.toInt() and 0xFF }, listOf(0x11, 0x22, 0x33, 0x44),
+            "odczyt kontrolny pokazuje zapisane bajty")
+
+        // Przywrócenie poprzedniej zawartości: na tym polega „po rozłączeniu wraca do swojego".
+        ck(s.WriteMemory(0xC100, before!!), "da się przywrócić poprzednie bajty")
+        same(s.ReadRam(0xC100, 4)?.toList(), before.toList(), "i sterownik ma z powrotem to, co miał")
+
+        // Poza dozwolonym zakresem sterownik odmawia — i to jest jedyna wiarygodna odpowiedź na pytanie,
+        // czy pod danym adresem wolno pisać.
+        same(s.WriteMemory(0x4000, byteArrayOf(0x55)), false, "zapis poza zakresem odrzucony")
+        same(sim.MemoryWrites, 2, "odmowa nie liczy się jako zapis")
+
+        // Sterownik, który bloku 0C w ogóle nie obsługuje, też odmawia zamiast milczeć.
+        sim.AllowMemoryWrite = false
+        same(s.WriteMemory(0xC100, byteArrayOf(0x66)), false, "brak obsługi bloku 0C to odmowa, nie awaria")
+
+        s.Dispose()
+        link.close()
+        ck(sim.ProtocolErrors.isEmpty(), "zapis do pamięci bez błędów protokołu: ${sim.ProtocolErrors}")
+    }
+
     println("AdaptationSelfTest OK ($checks sprawdzeń)")
 }

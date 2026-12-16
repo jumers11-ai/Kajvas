@@ -334,7 +334,17 @@ class SimulatedKw1281Ecu : SerialTransport {
         return d
     }
 
-    fun RamByte(addr: Int): Int = (addr * 7 + 13) and 0xFF
+    /** Zawartość RAM-u: domyślnie wyliczana, a po zapisie wzięta z nadpisanych bajtów. */
+    fun RamByte(addr: Int): Int = RamWrites[addr] ?: ((addr * 7 + 13) and 0xFF)
+
+    /** Bajty nadpisane blokiem 0C — żeby test mógł sprawdzić odczyt kontrolny. */
+    val RamWrites = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+
+    /** Zakres, w którym ten sterownik pozwala pisać; poza nim odpowiada odmową, tak jak prawdziwy. */
+    @Volatile var WritableFrom = 0xC000
+    @Volatile var WritableTo = 0xFDFF
+    @Volatile var AllowMemoryWrite = true     // czy blok 0C jest w ogóle obsługiwany
+    @Volatile var MemoryWrites = 0
 
     private fun sendAdaptation(channel: Int, value: Int) =
         sendBlock(0xE6, byteArrayOf(channel.toByte(), ((value shr 8) and 0xFF).toByte(), (value and 0xFF).toByte()))
@@ -369,6 +379,21 @@ class SimulatedKw1281Ecu : SerialTransport {
                     val a = ((data[1].toInt() and 0xFF) shl 8) or (data[2].toInt() and 0xFF)
                     sendBlock(0xFE, ByteArray(n) { RamByte(a + it).toByte() })
                 } else sendBlock(0x0A, ByteArray(0))
+            }
+            // Zapis do pamięci (blok 0C): licznik, adres, bajty. Odmowa poza dozwolonym zakresem — i to ona jest
+            // jedyną odpowiedzią, jaką daje prawdziwy sterownik na pytanie „czy wolno tu pisać".
+            0x0C -> {
+                if (!AllowMemoryWrite) sendBlock(0x0A, ByteArray(0))
+                else {
+                    val n = data[0].toInt() and 0xFF
+                    val a = ((data[1].toInt() and 0xFF) shl 8) or (data[2].toInt() and 0xFF)
+                    if (a < WritableFrom || a + n - 1 > WritableTo) sendBlock(0x0A, ByteArray(0))
+                    else {
+                        for (i in 0 until n) RamWrites[a + i] = data[3 + i].toInt() and 0xFF
+                        MemoryWrites++
+                        sendBlock(0x09, ByteArray(0))
+                    }
+                }
             }
             0x30 -> {
                 if (Patched) {
