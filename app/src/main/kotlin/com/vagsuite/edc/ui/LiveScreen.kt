@@ -155,6 +155,29 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                     Readout("Tempo odczytu", plFmt1(LiveBus.rate), "odczytów/s", Live, Modifier.weight(1f))
                     Readout("Czas pracy", plFmt1(LiveBus.clock), "s", Live, Modifier.weight(1f))
                 }
+                // Co z czego wynika: tempo dzieli się przez liczbę czytanych grup, bo każda idzie po kolei.
+                val groups = selectedGroups.size.coerceAtLeast(1)
+                val perValue = if (LiveBus.rate > 0.0) LiveBus.rate / groups else 0.0
+                Text(
+                    "Każda wartość odświeża się " + plFmt1(perValue) + " raz na sekundę: tempo powyżej dzieli " +
+                        "się przez liczbę czytanych grup (teraz $groups). Jedna grupa = najpłynniej.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (perValue < 2.0) WarnAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                val latency = com.vagsuite.edc.usb.UsbSerialTransport.LatencyState
+                if (latency.isNotBlank()) {
+                    KeyValue("Licznik opóźnienia przejściówki", latency)
+                    if (!latency.startsWith("1 ms")) {
+                        Text(
+                            "Przy niewłaściwym liczniku każda z 21 operacji odczytu na grupę kosztuje 16 ms " +
+                                "zamiast 1 ms — to różnica między około 60 a 380 ms na grupę. Kabel z układem " +
+                                "FTDI pozwala to ustawić; pozostałe nie.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             if (devices.isEmpty()) {
                 Text(

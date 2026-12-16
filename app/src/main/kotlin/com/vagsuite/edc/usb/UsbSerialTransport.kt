@@ -29,6 +29,18 @@ class UsbSerialTransport(
 
     private var purgeUnsupportedLogged = false
 
+    companion object {
+        /**
+         * Stan licznika opóźnienia ostatnio otwartej przejściówki.
+         *
+         * Pokazywany w interfejsie, bo to on najbardziej decyduje o tempie odczytu na żywo: przy 16 ms na każdą
+         * operację odczytu ta sama grupa idzie kilkakrotnie dłużej niż przy 1 ms. Bez pokazania tego użytkownik
+         * widzi tylko „wolno" i nie ma jak dojść dlaczego.
+         */
+        @Volatile var LatencyState: String = ""
+            internal set
+    }
+
     override var readTimeout: Int = 1000
     override var writeTimeout: Int = 1000
 
@@ -46,11 +58,24 @@ class UsbSerialTransport(
         // every K-line round trip. Ask for 1 ms (vendor request SET_LATENCY_TIMER = 0x09).
         if (port.getDriver() is FtdiSerialDriver) {
             try {
-                connection.controlTransfer(0x40, 0x09, 1, port.getPortNumber() + 1, null, 0, 1000)
+                val r = connection.controlTransfer(0x40, 0x09, 1, port.getPortNumber() + 1, null, 0, 1000)
+                LatencyState = if (r >= 0) "1 ms (FTDI)" else "nieustawiony — przejściówka odpowiedziała błędem"
+                if (r < 0) onNote?.invoke(
+                    "$portName: przejściówka odrzuciła ustawienie licznika opóźnienia; każdy odczyt będzie " +
+                        "kosztował jej domyślne 16 ms, czyli odczyt na żywo będzie kilkakrotnie wolniejszy.",
+                )
             } catch (e: Exception) {
-                // Not fatal: every round trip just costs the chip's default 16 ms instead of 1 ms.
-                onNote?.invoke("$portName: nie udało się ustawić licznika opóźnienia FTDI (${e.message}); łącze będzie wolne.")
+                // Nie jest to awaria: po prostu każda wymiana kosztuje domyślne 16 ms zamiast 1 ms.
+                LatencyState = "nieustawiony (${e.message})"
+                onNote?.invoke(
+                    "$portName: nie udało się ustawić licznika opóźnienia FTDI (${e.message}); każdy odczyt " +
+                        "będzie kosztował 16 ms zamiast 1 ms, czyli odczyt na żywo będzie kilkakrotnie wolniejszy.",
+                )
             }
+        } else {
+            // CH340, CP210x i PL2303 nie mają licznika opóźnienia w rozumieniu FTDI; dane wysyłają na bieżąco,
+            // więc nie ma czego ustawiać — ale nie ma też czym nadrobić, gdyby buforowały.
+            LatencyState = "nie dotyczy (" + port.getDriver().javaClass.simpleName + ")"
         }
     }
 

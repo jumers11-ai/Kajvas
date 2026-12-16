@@ -40,6 +40,24 @@ Są dwa źródła i aplikacja ich nie miesza, bo na podstawie opisu usterki kupu
 
 Gdy opisu nie ma, aplikacja pisze dlaczego, zamiast zostawiać puste miejsce.
 
+### Tempo odczytu na żywo
+
+Zmierzone, nie oszacowane: jeden odczyt grupy to 60 bajtów w obie strony (z echem kabla), czyli przy 9600 bodach
+**63 ms** — samo łącze pozwala na około 16 odczytów na sekundę. O tym, czy widać to w praktyce, decydują trzy rzeczy:
+
+1. **Licznik opóźnienia przejściówki USB.** Każda operacja odczytu płaci go osobno. Aplikacja ustawia go na 1 ms na
+   układach FTDI; pozostałe (CH340, CP210x, PL2303) takiego ustawienia nie mają. Przy domyślnych 16 ms ta sama
+   grupa idzie 378 zamiast 63 ms. Stan licznika widać na ekranie „Na żywo” podczas odczytu.
+2. **Liczba czytanych grup.** Idą po kolei, więc każda wartość odświeża się tempem podzielonym przez liczbę grup.
+   Jedna grupa to najpłynniejszy obraz; ekran pokazuje wyliczone odświeżenie na wartość.
+3. **Grupa szybka (96)** — w sterowniku z łatką szybkiej diagnostyki jeden blok niesie kilkanaście wielkości naraz,
+   więc koszt wymiany płaci się raz zamiast raz na grupę. To jest właściwa odpowiedź na „niech zmienia się płynnie”
+   przy EDC15.
+
+Sam protokół KW1281 potwierdza każdy bajt jego dopełnieniem, więc liczby bajtów nie da się zmniejszyć — da się za to
+zmniejszyć liczbę sięgnięć po nie. Echo kabla i dopełnienie odbierane są jedną operacją zamiast dwóch, co zbiło
+liczbę operacji odczytu na grupę z 40 do 21.
+
 ### Rodziny sterowników
 
 W karcie sterownika wybiera się rodzinę, bo od niej zależy sposób wybudzenia i protokół. Wybór jest świadomy, a nie automatyczny: pomyłka kończy się ciszą na magistrali, a zgadywanie zostawiłoby komunikat „brak odpowiedzi" bez wskazówki, co zmienić.

@@ -129,6 +129,36 @@ class KLineLink(private val port: SerialTransport, baud: Int, dtr: Boolean, rts:
         return true
     }
 
+    /**
+     * Czyta [n] bajtów jedną operacją na porcie, zamiast [n] osobnych.
+     *
+     * To jest jedyne miejsce, w którym da się realnie przyspieszyć KW1281. Sam protokół kosztuje przy 9600
+     * bodach około 63 ms na grupę (60 bajtów w obie strony, licząc echo kabla), ale KAŻDY odczyt z przejściówki
+     * USB płaci jej opóźnienie: 1 ms przy ustawionym liczniku FTDI, a 16 ms przy domyślnym. Przy sześćdziesięciu
+     * odczytach na grupę to różnica między 0,2 a 1,1 sekundy — i to ona, a nie protokół, decyduje o tym, czy
+     * wartości zmieniają się płynnie.
+     *
+     * Kolejność bajtów na magistrali nie zmienia się ani o jotę; zmienia się tylko to, ile razy po nie sięgamy.
+     */
+    fun ReadBytes(n: Int, timeoutMs: Int): IntArray {
+        val out = IntArray(n)
+        var i = 0
+        if (pending >= 0) { out[0] = pending; pending = -1; i = 1 }
+        if (i < n) {
+            port.readTimeout = timeoutMs
+            val buf = ByteArray(n - i)
+            try {
+                port.readBytes(buf, n - i)
+            } catch (e: SerialTimeoutException) {
+                Log("RX timeout ($timeoutMs ms)")
+                throw KLineException("no answer from the ECU within $timeoutMs ms", true)
+            }
+            for (k in buf.indices) out[i + k] = buf[k].toInt() and 0xFF
+        }
+        if (Trace != null) Log("RX " + out.joinToString("") { hex2(it) })
+        return out
+    }
+
     fun ReadByte(timeoutMs: Int): Int {
         if (pending >= 0) { val p = pending; pending = -1; return p }
         port.readTimeout = timeoutMs
@@ -143,11 +173,21 @@ class KLineLink(private val port: SerialTransport, baud: Int, dtr: Boolean, rts:
     }
 
     fun WriteByte(b: Int) {
-        Log("TX " + hex2(b))
-        port.write(byteArrayOf(b.toByte()), 0, 1)
+        WriteRaw(b)
         if (!Echo) return
         val e = ReadByte(300)
         if (e != (b and 0xFF)) throw KLineException("cable echo " + hex2(e) + " instead of " + hex2(b))
+    }
+
+    /**
+     * Wysyła bajt i NIE czyta echa — echo zostaje do odebrania razem z następnym bajtem.
+     *
+     * Dla wywołującego, który i tak zaraz czeka na odpowiedź, to jeden odczyt zamiast dwóch, a na przejściówce
+     * USB każdy odczyt kosztuje osobne opóźnienie. Kto tak wysyła, musi echo odebrać i sprawdzić sam.
+     */
+    fun WriteRaw(b: Int) {
+        Log("TX " + hex2(b))
+        port.write(byteArrayOf(b.toByte()), 0, 1)
     }
 
     /** Writes a whole frame at once, then drains its echo (no round trip per byte). */
@@ -343,13 +383,30 @@ class Kw1281Session(private val link: KLineLink) : IKLineSession {
     /** C# `out byte title` + returned data of ReceiveBlock. */
     private class Blk(val Title: Int, val Data: ByteArray)
 
+    /**
+     * Wysyła dopełnienie i jedną operacją odbiera echo kabla oraz następny bajt od sterownika.
+     *
+     * Dwa osobne odczyty płaciłyby opóźnienie przejściówki dwa razy na każdy bajt bloku — a w odebranym bloku
+     * bajtów jest kilkanaście. Echo jest sprawdzane tak jak wcześniej, tylko odebrane razem z tym, na co i tak
+     * trzeba było czekać.
+     */
+    private fun AnswerAndRead(complement: Int, timeoutMs: Int): Int {
+        link.WriteRaw(complement)
+        val got = link.ReadBytes(if (link.Echo) 2 else 1, timeoutMs)
+        if (link.Echo && got[0] != (complement and 0xFF))
+            throw KLineException("cable echo " + hex2(got[0]) + " instead of " + hex2(complement))
+        return got[if (link.Echo) 1 else 0]
+    }
+
     private fun ReceiveBlock(): Blk {
         val len = link.ReadByte(2000)
-        link.WriteByte(len.inv() and 0xFF)
         val body = ByteArray(len)
+        // Dopełnienie długości i pierwszy bajt treści wracają razem, więc idą jednym odczytem.
+        var next = AnswerAndRead(len.inv() and 0xFF, 500)
         for (i in 0 until len) {
-            body[i] = link.ReadByte(500).toByte()
-            if (i < len - 1) link.WriteByte(body.u8(i).inv() and 0xFF)
+            body[i] = next.toByte()
+            // Po ostatnim bajcie bloku dopełnienia się nie wysyła, więc nie ma na co czekać.
+            if (i < len - 1) next = AnswerAndRead(body.u8(i).inv() and 0xFF, 500)
         }
         if (len < 3 || body.u8(len - 1) != 0x03) throw KLineException("bad KW1281 block end")
         counter = body.u8(0)
@@ -369,9 +426,19 @@ class Kw1281Session(private val link: KLineLink) : IKLineSession {
         for (x in data) blk.add(x and 0xFF)
         blk.add(0x03)
         for (i in 0 until blk.size) {
-            link.WriteByte(blk[i])
-            if (i < blk.size - 1) {
-                val c = link.ReadByte(500)
+            // Echo kabla i dopełnienie od sterownika idą po sobie, więc sięgamy po nie JEDNĄ operacją: dwie
+            // osobne płaciłyby opóźnienie przejściówki dwa razy. Sprawdzane jest jedno i drugie, tak jak dotąd.
+            val last = i == blk.size - 1
+            link.WriteRaw(blk[i])
+            val got = link.ReadBytes(if (link.Echo) (if (last) 1 else 2) else (if (last) 0 else 1), 500)
+            var at = 0
+            if (link.Echo) {
+                if (got[at] != (blk[i] and 0xFF))
+                    throw KLineException("cable echo " + hex2(got[at]) + " instead of " + hex2(blk[i]))
+                at++
+            }
+            if (!last) {
+                val c = got[at]
                 if (c != (blk[i].inv() and 0xFF)) throw KLineException("KW1281 complement " + hex2(c) + " instead of " + hex2(blk[i].inv()))
             }
         }
