@@ -55,6 +55,8 @@ Aplikacja obsługuje dwa światy sprzętu i warto wiedzieć, czym się różnią
 
 Interfejsów Ross-Tech (HEX-V2, HEX-NET) użyć się nie da: producent podaje, że nie potrafią pracować jako zwykła przelotka szeregowa i nie współpracują z oprogramowaniem innym niż VCDS.
 
+Wybór jest dwustopniowy: najpierw rodzaj (kabel KKL albo ELM327), a przy ELM327 — sposób podłączenia (kabel USB, Bluetooth, Bluetooth LE, Wi-Fi), który o możliwościach nie decyduje w niczym. Dostęp do Bluetootha aplikacja przyznaje przyciskiem w tej samej karcie; od Androida 12 jest to uprawnienie przyznawane w czasie działania, a prosi wyłącznie o łączenie z adapterem już sparowanym w systemie — nie o skanowanie otoczenia, więc nie wymaga dostępu do lokalizacji.
+
 Wybrany interfejs jest wspólny dla całej aplikacji, a ekrany wymagające kabla KKL mówią wprost, czego brakuje, zamiast milczeć albo próbować i zawieść w połowie. Zapis wsadu jest przez interpreter zablokowany twardo.
 
 | Ekran | Co dostajesz |

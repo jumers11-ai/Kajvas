@@ -516,7 +516,23 @@ class AppState(app: Application) : AndroidViewModel(app) {
     fun setInterfaceKind(kind: vagsuite.io.InterfaceKind) {
         if (kind == interfaceKind) return
         interfaceKind = kind
-        prefs.edit().putString("interfaceKind", kind.name).apply()
+        val e = prefs.edit().putString("interfaceKind", kind.name)
+        // Zapamiętany wariant ELM327 pozwala wrócić do swojego adaptera jednym dotknięciem po przełączeniu na
+        // kabel KKL i z powrotem — inaczej za każdym razem trzeba by wybierać rodzaj połączenia od nowa.
+        if (kind.interpreter) e.putString("lastElmKind", kind.name)
+        e.apply()
+    }
+
+    /** Ostatnio używany wariant ELM327 — do czego wrócić po przełączeniu rodzaju interfejsu. */
+    val lastElmKind: vagsuite.io.InterfaceKind
+        get() {
+            val saved = vagsuite.io.InterfaceKind.byName(prefs.getString("lastElmKind", null))
+            return if (saved.interpreter) saved else vagsuite.io.InterfaceKind.Elm327Bluetooth
+        }
+
+    /** Przełącza rodzaj interfejsu: kabel KKL albo ELM327 (w ostatnio używanym wariancie połączenia). */
+    fun setInterpreter(elm: Boolean) {
+        setInterfaceKind(if (elm) lastElmKind else vagsuite.io.InterfaceKind.KklUsb)
     }
 
     /** Adres wybranego adaptera Bluetooth (osobno dla klasycznego i LE, bo to bywa inny sprzęt). */
