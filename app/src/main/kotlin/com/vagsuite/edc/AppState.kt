@@ -144,6 +144,15 @@ class FlashJob {
 
     /** Co odpowiedziało przy ostatnim rozpoznaniu — do pokazania na ekranie. */
     var identity: String by mutableStateOf("")
+
+    /**
+     * Wymuszenie rodziny sterownika dla ścieżki wsadu: 0 = automatycznie, 1 = EDC15, 2 = ME7.
+     *
+     * Automat jest domyślny, ale nie zawsze wystarcza: część wsadów ME7 w ogóle nie podaje nazwy rodziny w
+     * identyfikacji, więc rozpoznanie wypada wtedy jako niepewne. Wymuszenie jest wyjściem na taką sytuację i
+     * jednocześnie odpowiedzią na pytanie „gdzie to w ogóle jest".
+     */
+    var flashFamilyIndex: Int by mutableStateOf(0)
     var forceRecovery: Boolean by mutableStateOf(false)
     var verify: Boolean by mutableStateOf(true)
     var verboseLog: Boolean by mutableStateOf(false)

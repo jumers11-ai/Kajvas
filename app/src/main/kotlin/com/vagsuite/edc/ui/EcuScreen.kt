@@ -269,7 +269,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                         ) { line -> j.lines.add(line) }
                         identity = id
                         j.identity = id.label + (if (id.text.isNotBlank()) "  ·  " + id.text else "")
-                        if (id.certain && id.family == vagsuite.kline.EcuFamily.Edc16) {
+                        if (id.certain && id.family == vagsuite.kline.EcuFamily.Edc16 && j.flashFamilyIndex == 0) {
                             // EDC16 ma własną ścieżkę wsadu, której ta aplikacja nie zawiera. Posłanie mu
                             // kluczy EDC15 to rozmowa z kimś, kto ich nie zna.
                             throw java.io.IOException(
@@ -379,7 +379,12 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
             beginJob("Odczyt", isWrite = false)
             try {
                 val bytes = withCable("Odczyt pamięci sterownika — nie odłączaj niczego") { tester, id, transport ->
-                    if (id != null && id.certain && id.family == vagsuite.kline.EcuFamily.Me7) {
+                    // Wymuszenie użytkownika wygrywa z rozpoznaniem: to ono jest wyjściem na wsad, który nie
+                    // podaje nazwy rodziny. Przy „automatycznie" decyduje pewne rozpoznanie.
+                    val me7 = j.flashFamilyIndex == 2 ||
+                        (j.flashFamilyIndex == 0 && id != null && id.certain &&
+                            id.family == vagsuite.kline.EcuFamily.Me7)
+                    if (me7) {
                         readMe7(transport)
                     } else tester.DumpEdc15Flash(
                         variant = variants[j.variantIndex],
@@ -434,9 +439,13 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     // Zapis do ME7 nie jest zaimplementowany i nie wolno go udawać: w ME7 jego przerwanie
                     // zostawia ustawiony bit zapisujący kod P0602, a wyjście z tego wymaga pełnej sekwencji
                     // zamykającej z kasowaniem sektorów. Odczyt — owszem, zapis — nie.
-                    if (id != null && id.certain && id.family == vagsuite.kline.EcuFamily.Me7) {
+                    if (j.flashFamilyIndex == 2 ||
+                        (j.flashFamilyIndex == 0 && id != null && id.certain &&
+                            id.family == vagsuite.kline.EcuFamily.Me7)
+                    ) {
                         throw java.io.IOException(
-                            "Podłączony sterownik to " + id.label + ". Odczyt wsadu ME7 działa, ale ZAPIS nie " +
+                            "Sterownik ME7" + (if (id != null) " (" + id.label + ")" else "") +
+                                ". Odczyt wsadu ME7 działa, ale ZAPIS nie " +
                                 "jest tu zaimplementowany — przerwany zapis ME7 zostawia w sterowniku stan, " +
                                 "z którego ta aplikacja nie umie wyjść. Do sterownika nie wysłano niczego.",
                         )
@@ -554,8 +563,8 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
 
         ScreenHeader(
             "Sterownik silnika",
-            "Odczyt i zapis pamięci EDC15 przez kabel KKL — zawsze sterownik 01, niezależnie od wyboru " +
-                "sterownika do diagnostyki",
+            "Odczyt i zapis wsadu przez kabel KKL: EDC15 i Bosch ME7 — zawsze sterownik 01, niezależnie od " +
+                "wyboru sterownika do diagnostyki",
         ) {
             // Stan zadania jednym rzutem oka, także gdy treść jest przewinięta poza pasek postępu.
             StatusPill(ecuStateLabel(j.running, j.isWrite, j.statusKind), statusColor)
@@ -600,6 +609,46 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
             ) { Text("Odśwież", style = MaterialTheme.typography.labelLarge) }
         }
 
+        SectionCard("Co działa dla której rodziny") {
+            KeyValue("EDC15 (P, V, VM)", "odczyt i zapis", mono = false)
+            KeyValue("Bosch ME7", "odczyt wsadu", mono = false)
+            KeyValue("EDC16 i nowsze", "brak", mono = false)
+            Text(
+                "Rodzinę aplikacja rozpoznaje sama, pytając sterownik o identyfikację — normalnie nie trzeba " +
+                    "niczego wybierać. Jest jeden wyjątek: część wsadów ME7 w ogóle nie podaje nazwy rodziny i " +
+                    "wtedy rozpoznanie wypada jako niepewne, a aplikacja zakłada EDC15. Na taki przypadek jest " +
+                    "wymuszenie poniżej.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            EcuChoice(
+                "Rodzina sterownika",
+                listOf("Automatycznie (zalecane)", "Wymuś EDC15", "Wymuś ME7"),
+                j.flashFamilyIndex,
+                !busy,
+            ) { j.flashFamilyIndex = it }
+            if (j.flashFamilyIndex == 2) {
+                Text(
+                    "Wymuszone ME7: odczyt pójdzie ścieżką KWP2000 (sesja rozwojowa, dostęp zabezpieczający, " +
+                        "upload). Rób to przy ZATRZYMANYM silniku — z pracującym ME7 zostaje przy KW1281. " +
+                        "Zapisu ME7 nadal nie ma.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WarnAmber,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (j.flashFamilyIndex == 1) {
+                Text(
+                    "Wymuszone EDC15: aplikacja wyśle klucze EDC15 nawet wtedy, gdy sterownik przedstawi się " +
+                        "jako co innego.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WarnAmber,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
         SectionCard("Opcje") {
             EcuToggle("Rozpoznaj sterownik automatycznie przed startem", j.identifyEcu, !busy) {
                 j.identifyEcu = it
@@ -619,7 +668,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
             if (j.identity.isNotBlank()) {
                 KeyValue("Ostatnio rozpoznany", j.identity, mono = false)
             }
-            EcuChoice("Typ sterownika", variantNames, j.variantIndex, !busy) { j.variantIndex = it }
+            EcuChoice("Wariant EDC15", variantNames, j.variantIndex, !busy) { j.variantIndex = it }
             Text(
                 "Domyślnie „Auto”: wariant dobiera się sam, próbując P, V i VM po kolei. Ustawiaj ręcznie tylko " +
                     "wtedy, gdy wiesz, że trzeba go wymusić.",
