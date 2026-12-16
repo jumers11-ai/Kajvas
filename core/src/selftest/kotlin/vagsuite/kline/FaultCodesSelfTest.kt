@@ -105,6 +105,18 @@ fun main() {
     same(kwpClear.KwpFaultsRead, 1, "kasowanie czyta raz, po skasowaniu")
     ck(kwpClear.ProtocolErrors.isEmpty(), "sesja kasowania KWP2000 bez błędów protokołu: ${kwpClear.ProtocolErrors}")
 
+    // Część sterowników odpowiada bez bajtu liczby kodów. Rozstrzyga zgodność długości, a nie założenie:
+    // pominięcie bajtu, który nie jest liczbą, przesunęłoby każdy rekord o jeden i dało kody, których w aucie nie ma.
+    val noCount = SimulatedKw1281Ecu().apply {
+        Address = 0x46
+        ExpectedKwpBaud = 9600
+        KwpDtcsWithoutCount = true
+        WakeScript.addLast(SimulatedKw1281Ecu.Wake.KWP2031)
+    }
+    val plain = FaultCodeSession({ noCount }, 0x46).Read()
+    same(plain.codes.size, 2, "bez bajtu liczby kodów też wychodzą dwa kody: ${plain.codes.map { it.toString() }}")
+    same(plain.codes[0].toString(), "00513 - status 2F", "i te same kody co z bajtem liczby")
+
     // ---- formatowanie kodu KWP2000: bajt statusu zostaje surowy, bo jego bity nie znaczą tego co w KW1281
     same(FaultCode(561, 0x2F, false).toString(), "00561 - status 2F", "kod KWP2000")
     same(FaultCode(561, 0x82, true).toString(), "00561 - 02-10", "ten sam zapis dla KW1281 bez zmian")

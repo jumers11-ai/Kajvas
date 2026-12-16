@@ -44,7 +44,7 @@ import vagsuite.kline.FaultCodeSession
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FaultsScreen(state: AppState) {
+fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
     val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -76,7 +76,7 @@ fun FaultsScreen(state: AppState) {
             }
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val session = FaultCodeSession({ UsbConnector.open(context) }, state.moduleAddress)
+                    val session = FaultCodeSession({ UsbConnector.open(context) }, state.moduleAddress, state.fastInit)
                     session.Log = { line -> state.liveLines.add(line) }
                     session.TraceSink = { text -> state.liveLines.add("Zrzut K-line:\n$text") }
                     if (clear) session.Clear() else session.Read()
@@ -186,9 +186,10 @@ fun FaultsScreen(state: AppState) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(c.toString(), style = NumberStyle)
+                                DtcDescription(state, "%05d".format(c.dtc), obd = false)
                                 Text(
-                                    if (c.kw1281) "kod %05d, typ błędu %02d".format(c.dtc, c.faultType)
-                                    else "kod %05d, bajt statusu %02X".format(c.dtc, c.status),
+                                    if (c.kw1281) "typ błędu %02d".format(c.faultType)
+                                    else "bajt statusu %02X".format(c.status),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -237,6 +238,8 @@ fun FaultsScreen(state: AppState) {
                 Text("Wyczyść", style = MaterialTheme.typography.labelLarge)
             }
         }
+
+        DtcLabelsCard(state, onImportLabels)
     }
 
     if (confirmClear) {

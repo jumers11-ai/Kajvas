@@ -137,7 +137,11 @@ fun AdaptationScreen(state: AppState) {
                         Text("Rozłącz", style = MaterialTheme.typography.labelLarge)
                     }
                     TextButton(onClick = { showLogin = !showLogin }) {
-                        Text(if (showLogin) "Ukryj logowanie" else "Logowanie", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            (if (showLogin) "Ukryj " else "") +
+                                if (AdaptBus.isKwp) "dostęp zabezpieczający" else "logowanie",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
             }
@@ -157,10 +161,15 @@ fun AdaptationScreen(state: AppState) {
         }
 
         if (running && showLogin) {
-            SectionCard("Logowanie") {
+            SectionCard(if (AdaptBus.isKwp) "Dostęp zabezpieczający" else "Logowanie") {
                 Text(
-                    "Część kanałów sterownik udostępnia dopiero po zalogowaniu. Kod jest przypisany do modelu i " +
-                        "sterownika — aplikacja go nie zna i nie zgaduje.",
+                    if (AdaptBus.isKwp)
+                        "Ten sterownik rozmawia protokołem KWP2000, w którym zapis kanału odblokowuje dostęp " +
+                            "zabezpieczający (usługa 27), a nie logowanie. To inny mechanizm i INNY kod niż " +
+                            "kod logowania ze starszych sterowników — aplikacja go nie zna i nie zgaduje."
+                    else
+                        "Część kanałów sterownik udostępnia dopiero po zalogowaniu. Kod jest przypisany do " +
+                            "modelu i sterownika — aplikacja go nie zna i nie zgaduje.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -172,7 +181,12 @@ fun AdaptationScreen(state: AppState) {
                     OutlinedTextField(
                         value = state.loginCode,
                         onValueChange = { v -> state.setLoginCode(v.filter { it.isDigit() }.take(5)) },
-                        label = { Text("Kod logowania", style = MaterialTheme.typography.bodyMedium) },
+                        label = {
+                            Text(
+                                if (AdaptBus.isKwp) "Kod dostępu zabezpieczającego" else "Kod logowania",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         textStyle = NumberStyle,
@@ -183,7 +197,12 @@ fun AdaptationScreen(state: AppState) {
                         onClick = {
                             state.loginCode.toIntOrNull()?.let { AdaptationRunner.login(state, it, wsc) }
                         },
-                    ) { Text("Zaloguj", style = MaterialTheme.typography.labelLarge) }
+                    ) {
+                        Text(
+                            if (AdaptBus.isKwp) "Odblokuj" else "Zaloguj",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }
@@ -268,8 +287,12 @@ fun AdaptationScreen(state: AppState) {
                 )
             }
             Text(
-                "Kod warsztatu idzie razem z zapisem — sterownik zapamiętuje, kto zmieniał. Nie jest hasłem i " +
-                    "nie wpływa na samą wartość.",
+                if (AdaptBus.isKwp)
+                    "W tym sterowniku kod warsztatu do zapisu odczytuję wprost z niego i odsyłam bez zmian — " +
+                        "dzięki temu zapis nie nadpisuje cudzego wpisu. Pole poniżej dotyczy starszych sterowników."
+                else
+                    "Kod warsztatu idzie razem z zapisem — sterownik zapamiętuje, kto zmieniał. Nie jest hasłem " +
+                        "i nie wpływa na samą wartość.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),

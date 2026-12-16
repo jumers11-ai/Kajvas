@@ -189,6 +189,30 @@ fun ModuleCard(state: AppState) {
                 Text("Zmień…", style = MaterialTheme.typography.labelLarge)
             }
         }
+        // Wybudzenie: 5-bodowe (EDC15 i starsze) albo szybkie (EDC16 i nowsze). Osobny przełącznik, bo pomyłka
+        // daje tylko brak odpowiedzi, a automat zostawiłby użytkownika z komunikatem bez wskazówki.
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Switch(
+                checked = state.fastInit,
+                onCheckedChange = { state.setFastInit(it) },
+                enabled = !running,
+            )
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(
+                    if (state.fastInit) "Nowszy sterownik (EDC16, KWP2000)" else "Starszy sterownik (EDC15, KW1281)",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    if (state.fastInit)
+                        "Wybudzenie szybkie. Włącz dla EDC16 i nowszych — po zimnym starcie bywają głuche na " +
+                            "wybudzenie 5-bodowe."
+                    else
+                        "Wybudzenie 5-bodowe. EDC15 nie znosi szybkiego, więc dla niego zostaw wyłączone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         if (running) {
             Text(
                 if (adaptRunning)

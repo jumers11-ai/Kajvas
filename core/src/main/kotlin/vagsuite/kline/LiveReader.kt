@@ -47,6 +47,11 @@ class LiveReader(
     private val openPort: () -> SerialTransport,
     sequence: List<Int>,
     private val address: Int = EcuModules.EngineAddress,
+    /**
+     * Wybudzenie szybkie (ISO 14230) zamiast 5-bodowego — dla nowszych sterowników, np. EDC16, które po zimnym
+     * starcie ignorują wybudzenie 5-bodowe. Dla EDC15 musi zostać wyłączone.
+     */
+    private val fastInit: Boolean = false,
 ) {
     private val sequence: List<Int> = ArrayList(sequence)
     private val sync = Any()
@@ -206,7 +211,7 @@ class LiveReader(
                         var busy = 0
                         while (link.TryReadByte(300) >= 0 && (System.nanoTime() - quiet) / 1_000_000L < 6000L) busy++
                         if (busy > 0) AddTrace("$busy byte(s) on the line before the wake-up")
-                        val s = KLineConnect.Open(link, address, false, false)
+                        val s = KLineConnect.Open(link, address, fastInit, false)
                         try {
                             // The fast group is a raw RAM block of a patched ENGINE controller, decoded with that
                             // patch's own variable list: handing it to another controller would decode whatever

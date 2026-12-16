@@ -64,6 +64,8 @@ class FaultCodeResult(
 class FaultCodeSession(
     private val openPort: () -> SerialTransport,
     private val address: Int = EcuModules.EngineAddress,
+    /** Wybudzenie szybkie (ISO 14230) — dla nowszych sterowników, np. EDC16. Dla EDC15 wyłączone. */
+    private val fastInit: Boolean = false,
 ) {
 
     /** Receives the progress lines (the same text the live reader logs). */
@@ -95,7 +97,7 @@ class FaultCodeSession(
             while (link.TryReadByte(300) >= 0 && (System.nanoTime() - quiet) / 1_000_000L < 6000L) busy++
             if (busy > 0) addTrace("$busy byte(s) on the line before the wake-up")
 
-            val s = KLineConnect.Open(link, address, false, false)
+            val s = KLineConnect.Open(link, address, fastInit, false)
             try {
                 // KWP2000 refuses both measuring blocks and fault codes before the diagnostic session is open.
                 if (s is Kwp2000Session) s.StartDiagnosticSession()

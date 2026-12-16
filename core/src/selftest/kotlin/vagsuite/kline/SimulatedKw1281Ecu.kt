@@ -55,8 +55,21 @@ class SimulatedKw1281Ecu : SerialTransport {
     @Volatile var Saves = 0                   // ile razy blok 2A faktycznie zapisał wartość
     @Volatile var SavedWorkshopCode = -1      // kod warsztatu z ostatniego zapisu
     @Volatile var BasicSettingReads = 0       // ile razy czytano w trybie podstawowym (blok 28)
+    // --- KWP2000 / EDC16
+    @Volatile var Seed = 0x11223344           // ziarno dostępu zabezpieczającego
+    @Volatile var SecurityCode = 12233L       // kod, który musi dać poprawny klucz
+    @Volatile var Unlocked = false
+    @Volatile var SecurityNeededToSave = true
+    @Volatile var SecurityNeededToSelect = false
+    @Volatile var AdaptEntered = false
+    @Volatile var AdaptChannel = -1
+    @Volatile var AdaptPending: Int? = null   // wartość testowa z bloku B9 (niezapisana)
+    @Volatile var SavedWorkshopCode6: IntArray? = null
+    val WorkshopCode6 = intArrayOf(0x78, 0x90, 0x32, 0xB2, 0xB2, 0x6E)
+    @Volatile var LongIdent9B = false         // dłuższy rekord 1A 9B, taki jak w EDC16
     @Volatile var KwpFaultsCleared = false    // KWP: service 14 was accepted, so 18 now answers "none stored"
     @Volatile var KwpFaultsRead = 0           // KWP: how many times service 18 was asked
+    @Volatile var KwpDtcsWithoutCount = false // KWP: odpowiedź 18 bez bajtu liczby kodów (tak robi część sterowników)
     val BaudHistory = ArrayList<Int>()
     @Volatile var DtrOn = false
     @Volatile var RtsOn = false
@@ -468,7 +481,18 @@ class SimulatedKw1281Ecu : SerialTransport {
             0x82 -> { kwpSend(0xC2); SessionEnded = true; st = St.IDLE }
             0x10 -> if (d[1] == 0x89 && RejectSession89) kwpSend(0x7F, 0x10, 0x12) else kwpSend(0x50, d[1])
             0x1A -> when (d[1]) {
-                0x9B -> kwpSend(*(intArrayOf(0x5A, 0x9B) + "038906019EP EDC15 R4 2.0l".map { it.code }))
+                0x9B ->
+                    if (!LongIdent9B) kwpSend(*(intArrayOf(0x5A, 0x9B) + "038906019EP EDC15 R4 2.0l".map { it.code }))
+                    else {
+                        // Rekord EDC16: kod warsztatu to sześć bajtów od 21. pozycji rekordu, dlatego musi być
+                        // odpowiednio długi — na krótszym zapis adaptacji nie miałby skąd wziąć kodu.
+                        val rec = IntArray(27)
+                        rec[0] = 0x9B
+                        val text = "03L906019AB"
+                        for (i in text.indices) rec[1 + i] = text[i].code
+                        for (i in 0 until 6) rec[21 + i] = WorkshopCode6[i]
+                        kwpSend(*(intArrayOf(0x5A) + rec))
+                    }
                 0x9A -> kwpSend(*(intArrayOf(0x5A, 0x9A) + "VAG ECU".map { it.code }))
                 else -> kwpSend(0x7F, 0x1A, 0x12)
             }
@@ -481,11 +505,67 @@ class SimulatedKw1281Ecu : SerialTransport {
                     kwpSend(*(intArrayOf(0x61, d[1]) + padded))
                 }
             }
+            // securityAccess: ziarno, a potem klucz = ziarno + kod (32 bity)
+            0x27 -> {
+                if (d[1] % 2 == 1) { kwpSend(0x67, d[1], (Seed shr 24) and 0xFF, (Seed shr 16) and 0xFF, (Seed shr 8) and 0xFF, Seed and 0xFF) }
+                else {
+                    val key = ((d[2].toLong() shl 24) or (d[3].toLong() shl 16) or (d[4].toLong() shl 8) or d[5].toLong())
+                    val expect = (Seed.toLong() + SecurityCode) and 0xFFFFFFFFL
+                    if (key == expect) { Unlocked = true; kwpSend(0x67, d[1]) } else kwpSend(0x7F, 0x27, 0x35)
+                }
+            }
+            // startRoutineByLocalIdentifier: rodzina adaptacji EDC16 (B8 wejście, B9 wybór/wartość, BA odczyt,
+            // BB zapis). Podselektor „01 03" jest wymagany — bez niego prawdziwy sterownik odmawia.
+            0x31 -> when (d[1]) {
+                0xB8 -> { AdaptEntered = true; kwpSend(0x71, 0xB8) }
+                0xB9 -> {
+                    if (!AdaptEntered) kwpSend(0x7F, 0x31, 0x22)
+                    else if (d.size < 4 || d[2] != 0x01 || d[3] != 0x03) kwpSend(0x7F, 0x31, 0x12)
+                    else if (d.size == 5) {                       // wybór kanału
+                        val ch = d[4]
+                        if (!Channels.containsKey(ch)) kwpSend(0x7F, 0x31, 0x31)
+                        else if (SecurityNeededToSelect && !Unlocked) kwpSend(0x7F, 0x31, 0x33)
+                        else { AdaptChannel = ch; kwpSend(0x71, 0xB9) }
+                    } else if (d.size >= 6) {                     // wartość testowa
+                        val v = (d[4] shl 8) or d[5]
+                        if (AdaptChannel < 0) kwpSend(0x7F, 0x31, 0x22)
+                        else { Tested[AdaptChannel] = v; AdaptPending = v; kwpSend(0x71, 0xB9) }
+                    } else kwpSend(0x7F, 0x31, 0x12)
+                }
+                0xBA -> {
+                    val ch = AdaptChannel
+                    if (ch < 0) kwpSend(0x7F, 0x31, 0x22)
+                    else {
+                        val v = AdaptPending ?: Channels[ch] ?: 0
+                        // 71 BA 01 03 stan 03 starszy młodszy — wartość pod indeksami 6 i 7 licząc od usługi.
+                        kwpSend(0x71, 0xBA, 0x01, 0x03, 0x00, 0x03, (v shr 8) and 0xFF, v and 0xFF)
+                    }
+                }
+                0xBB -> {
+                    val ch = AdaptChannel
+                    when {
+                        ch < 0 -> kwpSend(0x7F, 0x31, 0x22)
+                        !Unlocked && SecurityNeededToSave -> kwpSend(0x7F, 0x31, 0x33)
+                        d.size < 12 -> kwpSend(0x7F, 0x31, 0x12)
+                        else -> {
+                            val v = (d[4] shl 8) or d[5]
+                            SavedWorkshopCode6 = IntArray(6) { d[6 + it] }
+                            Channels[ch] = v
+                            AdaptPending = v
+                            Saves++
+                            kwpSend(0x71, 0xBB)
+                        }
+                    }
+                }
+                else -> kwpSend(0x7F, 0x31, 0x12)
+            }
+            0x32 -> { AdaptEntered = false; AdaptChannel = -1; AdaptPending = null; kwpSend(0x72, d[1]) }
             // readDiagnosticTroubleCodesByStatus: 58 <count> then one 3-byte record per code, padded with zeros
             0x18 -> {
                 KwpFaultsRead++
-                if (KwpFaultsCleared) kwpSend(0x58, 0x00, 0x00, 0x00, 0x00)
-                else kwpSend(0x58, 0x02, 0x02, 0x01, 0x2F, 0x12, 0x34, 0x24, 0x00, 0x00, 0x00)
+                if (KwpFaultsCleared) kwpSend(0x58, 0x00)
+                else if (KwpDtcsWithoutCount) kwpSend(0x58, 0x02, 0x01, 0x2F, 0x12, 0x34, 0x24)
+                else kwpSend(0x58, 0x02, 0x02, 0x01, 0x2F, 0x12, 0x34, 0x24)
             }
             0x14 -> { KwpFaultsCleared = true; kwpSend(0x54) }
             0x3E -> kwpSend(0x7E)

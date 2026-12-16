@@ -903,8 +903,11 @@ class Kwp2000Session(private val link: KLineLink, ecuAddress: Int) : IKLineSessi
         while (true) {
             val r = Receive()
             if (r.size >= 3 && r.u8(0) == 0x7F && r.u8(2) == 0x78) continue   // response pending
+            // Odpowiedź odmowna jest odpowiedzią: sesja jest w synchronizacji, a sterownik na pewno nie wykonał
+            // tego, o co prosiliśmy. Rozróżnienie od zerwania łączności jest istotne przy zapisie — tam decyduje
+            // o tym, czy wynik jest „odmówiony", czy „nieznany".
             if (r.size >= 3 && r.u8(0) == 0x7F)
-                throw KLineException("ECU refused service " + hex2(r.u8(1)) + ", code " + hex2(r.u8(2)))
+                throw KLineException.Refusal("ECU refused service " + hex2(r.u8(1)) + ", code " + hex2(r.u8(2)))
             if (r.isEmpty() || r.u8(0) != ((data.u8(0) or 0x40) and 0xFF))
                 throw KLineException("unexpected answer " + KLineLink.Hex(r))
             return r
@@ -964,16 +967,68 @@ class Kwp2000Session(private val link: KLineLink, ecuAddress: Int) : IKLineSessi
         return ReadFaultCodes()
     }
 
-    /** The three-byte records of a 58 answer. The count byte is only checked, never trusted over the length. */
+    /**
+     * The three-byte records of a 58 answer.
+     *
+     * Whether the count byte is there at all differs between controllers, so it is detected instead of assumed:
+     * the byte counts as a count only when the body length matches 1 + count*3 exactly. Skipping a byte that is
+     * not a count would shift every record by one and produce codes the car never reported.
+     */
     private fun Dtcs(r: ByteArray): MutableList<IntArray> {
         val out = ArrayList<IntArray>()
-        var i = 2                                   // past 58 <count>
+        val body = r.size - 1                       // bez bajtu usługi (58)
+        if (body <= 0) return out
+        val hasCount = body == 1 + r.u8(1) * 3
+        var i = if (hasCount) 2 else 1
         while (i + 3 <= r.size) {
             val dtc = (r.u8(i) shl 8) or r.u8(i + 1)
             out.add(intArrayOf(dtc, r.u8(i + 2)))
             i += 3
         }
         return out
+    }
+
+    /**
+     * Dostęp zabezpieczający (usługa 27): sterownik podaje ziarno, tester odsyła klucz.
+     *
+     * To NIE jest to samo co logowanie KW1281 i nie jest tym samym kodem — stąd osobna nazwa. Klucz powstaje
+     * przez dodanie kodu do pierwszych czterech bajtów ziarna (32 bity, bajt starszy pierwszy).
+     *
+     * @return true, gdy sterownik przyjął klucz.
+     */
+    fun SecurityAccess(level: Int, code: Long): Boolean {
+        val seed = Request(0x27, level)
+        var s = 0L
+        for (i in 2 until minOf(seed.size, 6)) s = (s shl 8) or seed.u8(i).toLong()
+        val k = (s + code) and 0xFFFFFFFFL
+        return try {
+            Request(
+                0x27, level + 1,
+                ((k shr 24) and 0xFF).toInt(), ((k shr 16) and 0xFF).toInt(),
+                ((k shr 8) and 0xFF).toInt(), (k and 0xFF).toInt(),
+            )
+            true
+        } catch (e: KLineException) {
+            false
+        }
+    }
+
+    /** startRoutineByLocalIdentifier (31): numer procedury i jej argumenty; zwraca treść odpowiedzi. */
+    fun StartRoutine(routine: Int, vararg args: Int): ByteArray {
+        val data = IntArray(args.size + 2)
+        data[0] = 0x31
+        data[1] = routine and 0xFF
+        for (i in args.indices) data[i + 2] = args[i] and 0xFF
+        return Request(*data)
+    }
+
+    /** stopRoutineByLocalIdentifier (32). */
+    fun StopRoutine(routine: Int, vararg args: Int): ByteArray {
+        val data = IntArray(args.size + 2)
+        data[0] = 0x32
+        data[1] = routine and 0xFF
+        for (i in args.indices) data[i + 2] = args[i] and 0xFF
+        return Request(*data)
     }
 
     override fun KeepAlive() { Request(0x3E, 0x01) }

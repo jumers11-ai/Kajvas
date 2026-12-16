@@ -122,20 +122,6 @@ fun main() {
     ck(!session.Running, "wątek sesji się skończył")
     ck(sim.ProtocolErrors.isEmpty(), "cała sesja bez błędów protokołu: ${sim.ProtocolErrors}")
 
-    // ---- sterownik mówiący KWP2000: żadnych bloków adaptacji, tylko czytelny komunikat
-    val kwp = SimulatedKw1281Ecu().apply {
-        ExpectedKwpBaud = 9600
-        WakeScript.addLast(SimulatedKw1281Ecu.Wake.KWP2031)
-    }
-    val rec2 = Recorder()
-    val s2 = AdaptationSession({ kwp }, 0x01)
-    s2.Start(rec2)
-    ck(rec2.await("closed"), "sesja na sterowniku KWP2000 kończy się, zamiast wisieć")
-    ck(rec2.closedWhy?.contains("KW1281") == true, "komunikat mówi, czego brakuje: ${rec2.closedWhy}")
-    ck(!rec2.connected, "nie zgłasza połączenia, którego nie ma")
-    ck(kwp.TitlesSeen.none { it == 0x21 || it == 0x22 || it == 0x2A || it == 0x2B },
-        "do sterownika KWP2000 nie poszedł żaden blok adaptacji: ${kwp.TitlesSeen}")
-
     // ---- polecenia wysłane po zatrzymaniu sesji nie trafiają nigdzie
     val before = sim.Saves
     session.Save(1, 999, 0x010203)
@@ -158,6 +144,72 @@ fun main() {
     kw3.Dispose()
     link3.close()
     ck(sim3.ProtocolErrors.isEmpty(), "tryb podstawowy bez błędów protokołu: ${sim3.ProtocolErrors}")
+
+    // ---- EDC16 po KWP2000: ta sama sesja, inna rodzina ramek (procedury 31 B8/B9/BA/BB)
+    run {
+        val edc16 = SimulatedKw1281Ecu().apply {
+            ExpectedKwpBaud = 9600
+            WakeScript.addLast(SimulatedKw1281Ecu.Wake.KWP2031)
+            Channels[1] = 8192
+            Channels[5] = 100
+            SecurityNeededToSave = true
+            LongIdent9B = true
+        }
+        val rec16 = Recorder()
+        val s16 = AdaptationSession({ edc16 }, 0x01)
+        s16.Start(rec16)
+        ck(rec16.await("connected"), "sesja na EDC16 się otwiera: ${rec16.events}")
+        same(s16.Protocol, "KWP2000", "sesja wie, jakim protokołem rozmawia")
+
+        s16.Read(1)
+        ck(rec16.await("read 1=8192"), "odczyt kanału przez procedury KWP2000: ${rec16.events}")
+        ck(edc16.KwpRequests.any { it[0] == 0x31 && it[1] == 0xB8 }, "poszło wejście w adaptację (B8)")
+        ck(edc16.KwpRequests.any { it[0] == 0x31 && it[1] == 0xB9 }, "poszedł wybór kanału (B9)")
+        ck(edc16.KwpRequests.any { it[0] == 0x31 && it[1] == 0xBA }, "poszedł odczyt wartości (BA)")
+        ck(edc16.KwpRequests.any { it[0] == 0x32 && it[1] == 0xB8 }, "i wyjście z adaptacji (32 B8)")
+        ck(
+            edc16.KwpRequests.filter { it[0] == 0x31 && it[1] == 0xB9 }.all { it.size >= 4 && it[2] == 0x01 && it[3] == 0x03 },
+            "podselektor 01 03 jest w każdej procedurze B9 — bez niego sterownik odmawia",
+        )
+
+        // Kanał, którego sterownik nie ma
+        s16.Read(99)
+        ck(rec16.await("refused read 99"), "nieznany kanał odrzucony także na EDC16: ${rec16.events}")
+
+        // Test wartości nie zapisuje
+        s16.Test(1, 9000)
+        ck(rec16.await("tested 1=9000"), "test wartości na EDC16: ${rec16.events}")
+        same(edc16.Channels[1], 8192, "po teście w sterowniku nadal stara wartość")
+        same(edc16.Saves, 0, "test niczego nie zapisał")
+
+        // Zapis bez dostępu zabezpieczającego: odmowa, wartość zostaje
+        s16.Save(1, 9000, 0)
+        ck(rec16.await("refused save 1"), "zapis bez dostępu zabezpieczającego odrzucony: ${rec16.events}")
+        same(edc16.Channels[1], 8192, "odmowa nie zmienia wartości")
+        same(edc16.Saves, 0, "odmowa nie liczy się jako zapis")
+
+        // Dostęp zabezpieczający: klucz = ziarno + kod. To NIE jest logowanie KW1281.
+        s16.Login(0, 0)                                   // zły kod
+        ck(rec16.await("login nak"), "zły kod dostępu odrzucony: ${rec16.events}")
+        rec16.events.clear()
+        s16.Login(edc16.SecurityCode.toInt(), 0)
+        ck(rec16.await("login ok"), "poprawny kod dostępu przyjęty: ${rec16.events}")
+        ck(edc16.Unlocked, "sterownik uznał klucz")
+
+        s16.Save(1, 9000, 0)
+        val saved16 = rec16.awaitPrefix("saved 1=")
+        same(saved16, "saved 1=9000 back=9000", "zapis na EDC16 potwierdzony odczytem: ${rec16.events}")
+        same(edc16.Channels[1], 9000, "nowa wartość w sterowniku")
+        same(edc16.Saves, 1, "dokładnie jeden zapis")
+        ck(
+            edc16.SavedWorkshopCode6?.toList() == edc16.WorkshopCode6.toList(),
+            "kod warsztatu odesłany jest ten ze sterownika, nie wpisany ręcznie: ${edc16.SavedWorkshopCode6?.toList()}",
+        )
+
+        s16.Stop()
+        ck(rec16.await("closed"), "sesja EDC16 zamyka się na żądanie")
+        ck(edc16.ProtocolErrors.isEmpty(), "cała sesja EDC16 bez błędów protokołu: ${edc16.ProtocolErrors}")
+    }
 
     println("AdaptationSelfTest OK ($checks sprawdzeń)")
 }

@@ -165,5 +165,38 @@ fun main() {
         ck(os.ReadDtcs().any { it.code == "P0133" }, "kody ze starego adaptera")
     }
 
+    // ---- opisy kodów: znormalizowane wpisane, reszta uczciwie oznaczona
+    same(DtcText.generic("P0299"), "Doładowanie — ciśnienie za niskie", "opis kodu znormalizowanego")
+    same(DtcText.generic("p0299"), "Doładowanie — ciśnienie za niskie", "wielkość liter bez znaczenia")
+    same(DtcText.generic("P1555"), null, "kod producenta nie dostaje zmyślonego opisu")
+    ck(!DtcText.isGenericRange("P1555"), "P1 to zakres producenta")
+    ck(DtcText.isGenericRange("P0299"), "P0 to zakres znormalizowany")
+    ck(DtcText.missingReason("P1555").contains("producent"), "powód braku opisu mówi, że to kod producenta")
+    ck(DtcText.missingReason("P0999").contains("znormalizowan"), "a dla P0 — że opisu po prostu nie ma")
+    ck(DtcText.genericCount > 100, "opisów znormalizowanych jest sensowna liczba: ${DtcText.genericCount}")
+
+    // ---- wczytywanie opisów z pliku użytkownika: różne separatory, komentarze, śmieci
+    run {
+        val lines = listOf(
+            "# moja lista",
+            "00561;Adaptacja - granica regulacji",
+            "18010 = Zasilanie napięciem, zacisk 30 - zbyt niskie",
+            "P1555  Ciśnienie doładowania - granica regulacji przekroczona",
+            "16486,Czujnik masowego przepływu powietrza - sygnał za mały",
+            "",
+            "to nie jest linia z kodem",
+        )
+        val labels = DtcLabels.parse(lines.joinToString("\n"))
+        same(labels.size, 4, "wczytane zostały cztery opisy")
+        same(labels.describe("00561"), "Adaptacja - granica regulacji", "kod z wiodącymi zerami")
+        same(labels.describe("561"), "Adaptacja - granica regulacji", "ten sam kod bez wiodących zer")
+        same(labels.describe("18010"), "Zasilanie napięciem, zacisk 30 - zbyt niskie", "separator równa się")
+        same(labels.describe("P1555"), "Ciśnienie doładowania - granica regulacji przekroczona", "kod OBD-II z pliku")
+        same(labels.describe("p1555"), "Ciśnienie doładowania - granica regulacji przekroczona", "bez względu na wielkość liter")
+        same(labels.describe("16486"), "Czujnik masowego przepływu powietrza - sygnał za mały", "separator przecinkowy")
+        same(labels.describe("99999"), null, "kodu spoza pliku nie ma")
+        same(DtcLabels.Empty.size, 0, "pusty zestaw opisów")
+    }
+
     println("ObdSelfTest OK ($checks sprawdzeń)")
 }

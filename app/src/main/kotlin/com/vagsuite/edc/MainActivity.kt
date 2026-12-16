@@ -116,6 +116,30 @@ private fun App(state: AppState = viewModel()) {
     }
 
     // A VCDS log is text, not an ECU image, so it gets its own picker and goes to the log viewer's inbox.
+    // Plik z opisami kodów usterek. Aplikacja nie zawiera bazy opisów dla kodów spoza normy, więc dostarcza ją
+    // użytkownik — plik zostaje zapisany i wczytuje się przy każdym starcie.
+    val labelsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            state.runJob("Wczytywanie opisów kodów…") {
+                val name = displayNameOf(context, uri)
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+                if (text == null) {
+                    state.toast = "Nie udało się odczytać pliku z opisami."
+                } else {
+                    val n = state.importDtcLabels(text, name)
+                    state.toast =
+                        if (n == 0) "W tym pliku nie znalazłem żadnej linii z kodem i opisem."
+                        else "Wczytano $n opisów kodów z pliku $name."
+                }
+            }
+        }
+    }
+
+    // Opisy zapisane wcześniej muszą być na miejscu, zanim pokaże się pierwszy kod.
+    androidx.compose.runtime.LaunchedEffect(Unit) { state.loadDtcLabels() }
+
     val logLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             state.runJob("Wczytywanie logu…") {
@@ -170,9 +194,9 @@ private fun App(state: AppState = viewModel()) {
                 is Screen.Live -> LiveScreen(state, onSaveCsv = { bytes, name -> saveCsv(bytes, name) })
                 is Screen.Ecu -> EcuScreen(state, onSaveDump = { bytes, name -> saveAs(bytes, name, "odczyt ze sterownika") })
                 is Screen.LogViewer -> LogViewerScreen(state, onPick = { logLauncher.launch(arrayOf("*/*")) })
-                is Screen.Faults -> FaultsScreen(state)
+                is Screen.Faults -> FaultsScreen(state, onImportLabels = { labelsLauncher.launch(arrayOf("*/*")) })
                 is Screen.Adaptation -> AdaptationScreen(state)
-                is Screen.Obd -> ObdScreen(state)
+                is Screen.Obd -> ObdScreen(state, onImportLabels = { labelsLauncher.launch(arrayOf("*/*")) })
                 is Screen.Tools -> ToolsScreen(state)
                 is Screen.Hex -> {
                     val session = state.session

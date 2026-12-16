@@ -570,6 +570,75 @@ class AppState(app: Application) : AndroidViewModel(app) {
     fun rawKLineProblem(what: String): String? =
         vagsuite.io.InterfaceLimits.needsRawKLine(interfaceKind, what)
 
+    /**
+     * Wybudzenie szybkie (ISO 14230) zamiast 5-bodowego — tryb dla nowszych sterowników, przede wszystkim EDC16.
+     *
+     * Osobny przełącznik, a nie automat, bo pomyłka w jedną stronę daje tylko brak odpowiedzi: EDC15 też
+     * odpowiada pod adresem 01, ale wybudzenia szybkiego nie znosi, a EDC16 po zimnym starcie bywa głuchy na
+     * 5-bodowe. Zgadywanie za użytkownika kończyłoby się komunikatem „brak odpowiedzi" bez wskazówki, co zmienić.
+     */
+    var fastInit: Boolean by mutableStateOf(prefs.getBoolean("fastInit", false))
+        private set
+
+    @JvmName("applyFastInit")
+    fun setFastInit(v: Boolean) {
+        fastInit = v
+        prefs.edit().putBoolean("fastInit", v).apply()
+    }
+
+    // ------------------------------------------------------------------ opisy kodów usterek
+    /**
+     * Opisy kodów wczytane z pliku użytkownika — dla pięciocyfrowych kodów VAG-a i kodów producenta, których
+     * norma nie definiuje. Aplikacja nie zawiera ich bazy, bo nie wolno jej powielać cudzej, a wymyślanie
+     * opisów usterek byłoby gorsze niż ich brak.
+     */
+    var dtcLabels: vagsuite.obd.DtcLabels by mutableStateOf(vagsuite.obd.DtcLabels.Empty)
+        private set
+
+    /** Nazwa wczytanego pliku z opisami — żeby było widać, skąd one pochodzą. */
+    var dtcLabelsName: String by mutableStateOf(prefs.getString("dtcLabelsName", "") ?: "")
+        private set
+
+    private fun dtcLabelsFile() = java.io.File(getApplication<Application>().filesDir, "dtc-labels.txt")
+
+    /** Wczytuje zapisany plik z opisami przy starcie aplikacji. */
+    fun loadDtcLabels() {
+        val f = dtcLabelsFile()
+        if (!f.exists()) return
+        dtcLabels = try {
+            vagsuite.obd.DtcLabels.parse(f.readText())
+        } catch (e: Exception) {
+            logLine("Nie udało się wczytać opisów kodów: ${e.message}", error = true)
+            vagsuite.obd.DtcLabels.Empty
+        }
+    }
+
+    /** Przyjmuje nowy plik z opisami: zapisuje go i wczytuje. Zwraca liczbę wczytanych opisów. */
+    fun importDtcLabels(text: String, name: String): Int {
+        val labels = vagsuite.obd.DtcLabels.parse(text)
+        dtcLabels = labels
+        dtcLabelsName = name
+        try { dtcLabelsFile().writeText(text) } catch (e: Exception) {
+            logLine("Opisy wczytane, ale nie udało się ich zapisać na później: ${e.message}", error = true)
+        }
+        prefs.edit().putString("dtcLabelsName", name).apply()
+        return labels.size
+    }
+
+    fun clearDtcLabels() {
+        dtcLabels = vagsuite.obd.DtcLabels.Empty
+        dtcLabelsName = ""
+        try { dtcLabelsFile().delete() } catch (_: Exception) { }
+        prefs.edit().remove("dtcLabelsName").apply()
+    }
+
+    /**
+     * Opis kodu albo null. Pierwszeństwo ma plik użytkownika: jego dane dotyczą jego auta, a wpisane w aplikację
+     * opisy są z normy i ogólne.
+     */
+    fun describeDtc(code: String): String? =
+        dtcLabels.describe(code) ?: vagsuite.obd.DtcText.generic(code)
+
     // ------------------------------------------------------------------ adaptacje
     /**
      * Jedna zapisana zmiana kanału adaptacyjnego. Dziennik jest trwały, bo to jedyna funkcja aplikacji, która

@@ -41,7 +41,7 @@ import vagsuite.obd.ObdDtc
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ObdScreen(state: AppState) {
+fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
     val context = LocalContext.current
     val running = ObdBus.running
     var showAll by remember { mutableStateOf(false) }
@@ -158,7 +158,10 @@ fun ObdScreen(state: AppState) {
                 } else {
                     for (d in dtcs) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(d.code, style = NumberStyle, modifier = Modifier.weight(1f))
+                            Column(Modifier.weight(1f)) {
+                                Text(d.code, style = NumberStyle)
+                                DtcDescription(state, d.code, obd = true)
+                            }
                             StatusPill(
                                 when (d.kind) {
                                     ObdDtc.Kind.Stored -> "zapisany"
@@ -200,6 +203,8 @@ fun ObdScreen(state: AppState) {
                 )
             }
         }
+
+        DtcLabelsCard(state, onImportLabels)
 
         OutlinedButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(top = 4.dp)) {
             Text("Funkcje VAG-a (kabel KKL)", style = MaterialTheme.typography.labelLarge)

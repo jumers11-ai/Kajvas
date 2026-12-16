@@ -38,12 +38,13 @@ object AdaptationRunner {
 
         val address = state.moduleAddress
         val label = moduleLabelPl(address)
-        val session = AdaptationSession({ UsbConnector.open(context) }, address)
+        val session = AdaptationSession({ UsbConnector.open(context) }, address, state.fastInit)
         session.TraceSink = { text -> state.adaptLines.add("Zrzut K-line:\n$text") }
 
         val listener = object : AdaptationSession.Listener {
             // Wszystko poniżej biegnie na wątku sesji: wolno tu dotykać tylko pól AdaptBus i kolejek AppState.
             override fun Connected(text: String) {
+                AdaptBus.postProtocol(session.Protocol)
                 AdaptBus.postIdent(text)
                 AdaptBus.postStatus("Połączono ze sterownikiem $label")
             }

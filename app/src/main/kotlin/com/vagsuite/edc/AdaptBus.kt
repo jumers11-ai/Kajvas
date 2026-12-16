@@ -24,6 +24,7 @@ object AdaptBus {
     @Volatile private var rawIdent = ""
     @Volatile private var rawLoggedIn = false
     @Volatile private var rawUnknownSave: String? = null
+    @Volatile private var rawProtocol = ""
     private val rawChannel = AtomicInteger(NONE)
     private val rawStored = AtomicInteger(NONE)
     private val rawTested = AtomicInteger(NONE)
@@ -33,6 +34,9 @@ object AdaptBus {
     fun postStatus(v: String) { rawStatus = v; rawGeneration.incrementAndGet() }
     fun postIdent(v: String) { rawIdent = v; rawGeneration.incrementAndGet() }
     fun postLoggedIn(v: Boolean) { rawLoggedIn = v; rawGeneration.incrementAndGet() }
+
+    /** „KW1281" albo „KWP2000" — decyduje o tym, czym jest odblokowanie zapisu i jak się nazywa. */
+    fun postProtocol(v: String) { rawProtocol = v; rawGeneration.incrementAndGet() }
 
     /** Wartość odczytana ze sterownika: kasuje wartość testową, bo to ona jest teraz prawdą o kanale. */
     fun postStored(channel: Int, value: Int) {
@@ -58,6 +62,7 @@ object AdaptBus {
         rawIdent = ""
         rawLoggedIn = false
         rawUnknownSave = null
+        rawProtocol = ""
         rawChannel.set(NONE)
         rawStored.set(NONE)
         rawTested.set(NONE)
@@ -93,6 +98,13 @@ object AdaptBus {
     var unknownSave: String? by mutableStateOf(null)
         private set
 
+    /** Protokół sesji: „KW1281" albo „KWP2000". */
+    var protocol: String by mutableStateOf("")
+        private set
+
+    /** Czy sterownik rozmawia protokołem nowszej generacji (EDC16 i pokrewne). */
+    val isKwp: Boolean get() = protocol == "KWP2000"
+
     /** Surowy stan dla pompy: czy wątek sesji jeszcze żyje. */
     val isRunningRaw: Boolean get() = rawRunning
 
@@ -110,6 +122,7 @@ object AdaptBus {
         ident = rawIdent
         loggedIn = rawLoggedIn
         unknownSave = rawUnknownSave
+        protocol = rawProtocol
         channel = rawChannel.get()
         stored = rawStored.get()
         tested = rawTested.get()
