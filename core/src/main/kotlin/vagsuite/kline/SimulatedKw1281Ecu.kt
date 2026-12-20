@@ -1,4 +1,4 @@
-// A simulated VAG EDC15 ECU behind a KKL cable, as a SerialTransport, for the K-line self-test.
+// A simulated VAG ECU behind a KKL cable, as a SerialTransport: the K-line self-test and the app's simulation mode.
 //
 //  * 5-baud wake-up: the address is decoded from the TIMING of setBreak() transitions (200 ms per bit, sampled in the
 //    middle of each bit; start bit, 7 data bits LSB first, parity bit), then the ECU answers like a real one:
@@ -36,6 +36,10 @@ class SimulatedKw1281Ecu : SerialTransport {
     @Volatile var GapCheck = true             // KWP: count P3 / P4 violations
     @Volatile var CorruptComplement = false   // KW1281: the next complement the ECU sends is wrong
     @Volatile var Address = 0x01              // the address this ECU answers on (01 = engine)
+    @Volatile var AnyAddress = false          // tryb symulacji w aplikacji: odpowiada na KAŻDY adres, bierze go z wybudzenia
+    @Volatile var Animate = false             // wartości pomiarowe się zmieniają, jak na pracującym sterowniku
+    @Volatile var Module: SimModule? = null   // profil modułu wybranego adresem (tylko przy AnyAddress)
+    private var simFaults: MutableList<IntArray>? = null   // [kod, status, trwały?]; null = stałe błędy z testów
     @Volatile var ExpectedKw1281Baud = 9600
     @Volatile var ExpectedKwpBaud = 10400
     val WakeScript = java.util.ArrayDeque<Wake>()   // answers of the successive wake-ups (default: KW1281)
@@ -45,7 +49,7 @@ class SimulatedKw1281Ecu : SerialTransport {
     val WakeLog = ArrayList<String>()
     val TitlesSeen = ArrayList<Int>()         // titles of the KW1281 blocks received from the tester
     val KwpRequests = ArrayList<IntArray>()   // service data of the KWP frames received
-    val Channels = java.util.concurrent.ConcurrentHashMap<Int, Int>()   // kanały adaptacyjne: numer -> wartość
+    @Volatile var Channels = java.util.concurrent.ConcurrentHashMap<Int, Int>()   // kanały adaptacyjne: numer -> wartość
     val Tested = java.util.concurrent.ConcurrentHashMap<Int, Int>()     // wartości wysłane blokiem 22 (nie zapisane)
     @Volatile var LoginCode = 0x3039                                    // kod przyjmowany przez logowanie (12345)
     @Volatile var LoginNeededToSave = false   // czy zapis bez logowania ma być odrzucony
@@ -191,6 +195,19 @@ class SimulatedKw1281Ecu : SerialTransport {
         return state
     }
 
+    /** Tryb symulacji: sterownik staje się tym modułem, o który zapytano. Stan modułu przeżywa kolejne połączenia. */
+    private fun bindModule(addr: Int) {
+        if (!AnyAddress) return
+        Address = addr
+        val state = Simulation.state(addr)
+        Module = state.module
+        Channels = state.channels
+        simFaults = state.faults
+        LongIdent9B = true
+        LoginNeededToSave = false
+        SecurityNeededToSave = false
+    }
+
     private fun decodeAddress(stopStart: Long) {
         // sample the middle of the 9 bits: start, 7 data bits LSB first, parity
         val bit = BooleanArray(9)
@@ -201,6 +218,7 @@ class SimulatedKw1281Ecu : SerialTransport {
         for (k in 0 until 7) if (bit[1 + k]) { addr = addr or (1 shl k); ones++ }
         if (bit[8]) ones++
         val oddParity = ones % 2 == 1
+        bindModule(addr)
         val kind = if (WakeScript.isEmpty()) Wake.KW1281 else WakeScript.removeFirst()
         WakeLog.add("address ${"%02X".format(addr)} parity ${if (oddParity) "odd" else "even"} baud $baudRate answer $kind")
         if (addr != Address) { ProtocolErrors.add("5-baud: address ${"%02X".format(addr)} instead of ${"%02X".format(Address)}"); return }
@@ -305,7 +323,7 @@ class SimulatedKw1281Ecu : SerialTransport {
         sendBlock(t, d, false, firstDelayMs)
     }
 
-    private fun identBlocks(): List<Pair<Int, ByteArray>> = listOf(
+    private fun identBlocks(): List<Pair<Int, ByteArray>> = Module?.identBlocks() ?: listOf(
         0xF6 to "038906019EP".toByteArray(Charsets.ISO_8859_1),
         0xF6 to "R4 2.0l EDC  G000SG".toByteArray(Charsets.ISO_8859_1),
         0xF6 to " 0026 ".toByteArray(Charsets.ISO_8859_1),
@@ -320,7 +338,7 @@ class SimulatedKw1281Ecu : SerialTransport {
      */
     @Volatile var EngineStopped = false
 
-    fun GroupTriplets(g: Int): IntArray? = when (g) {
+    fun GroupTriplets(g: Int): IntArray? = if (Animate && Module != null) SimModules.triplets(Module!!, g, EngineStopped) else when (g) {
         1 -> intArrayOf(0x01, if (EngineStopped) 0 else 100, 31, 0x21, 200, 50, 0x22, 100, 148, 0x05, 10, 120)
         2 -> intArrayOf(0x01, 100, 35, 0x06, 100, 140, 0x07, 100, 50, 0x12, 100, 25)
         3 -> intArrayOf(0x04, 10, 137, 0x17, 128, 64, 0x27, 100, 128, 0x31, 10, 40)
@@ -377,8 +395,23 @@ class SimulatedKw1281Ecu : SerialTransport {
             }
             0x07, 0x05 -> {
                 queue.clear()
-                queue.add(0xFC to byteArrayOf(0x02, 0x01, 0x23, 0x12, 0x34, 0x91.toByte()))
-                queue.add(0xFC to byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0x88.toByte()))
+                val f = simFaults
+                if (f == null) {
+                    queue.add(0xFC to byteArrayOf(0x02, 0x01, 0x23, 0x12, 0x34, 0x91.toByte()))
+                    queue.add(0xFC to byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0x88.toByte()))
+                } else {
+                    // Skasowanie (05) usuwa błędy, które ustąpiły; trwała usterka wraca od razu przy odczycie kontrolnym.
+                    if (title == 0x05) synchronized(f) { f.removeAll { it[2] == 0 } }
+                    val now = synchronized(f) { f.map { it.copyOf() } }
+                    for (chunk in now.chunked(4)) {
+                        val b = ByteArray(chunk.size * 3)
+                        for ((i, e) in chunk.withIndex()) {
+                            b[i * 3] = (e[0] shr 8).toByte(); b[i * 3 + 1] = e[0].toByte(); b[i * 3 + 2] = e[1].toByte()
+                        }
+                        queue.add(0xFC to b)
+                    }
+                    queue.add(0xFC to byteArrayOf(0xFF.toByte(), 0xFF.toByte(), 0x88.toByte()))
+                }
                 sendQueued()
             }
             0x01 -> {
@@ -504,6 +537,7 @@ class SimulatedKw1281Ecu : SerialTransport {
         var sum = 0
         for (i in 0 until frame.size - 1) sum = (sum + frame[i]) and 0xFF
         if (sum != frame[frame.size - 1]) { ProtocolErrors.add("KWP checksum"); return }
+        if (AnyAddress && Module == null) bindModule(frame[1])
         if (frame[1] != Address || frame[2] != 0xF1) ProtocolErrors.add("KWP addresses ${"%02X".format(frame[1])} ${"%02X".format(frame[2])}")
         val data = IntArray(n) { frame[hdr + it] }
         KwpRequests.add(data)
@@ -534,7 +568,8 @@ class SimulatedKw1281Ecu : SerialTransport {
             0x10 -> if (d[1] == 0x89 && RejectSession89) kwpSend(0x7F, 0x10, 0x12) else kwpSend(0x50, d[1])
             0x1A -> when (d[1]) {
                 0x9B ->
-                    if (!LongIdent9B) kwpSend(*(intArrayOf(0x5A, 0x9B) + "038906019EP EDC15 R4 2.0l".map { it.code }))
+                    if (Module != null) kwpSend(*(intArrayOf(0x5A) + Module!!.kwpIdent9B(WorkshopCode6)))
+                    else if (!LongIdent9B) kwpSend(*(intArrayOf(0x5A, 0x9B) + "038906019EP EDC15 R4 2.0l".map { it.code }))
                     else {
                         // Rekord EDC16: kod warsztatu to sześć bajtów od 21. pozycji rekordu, dlatego musi być
                         // odpowiednio długi — na krótszym zapis adaptacji nie miałby skąd wziąć kodu.
@@ -693,11 +728,23 @@ class SimulatedKw1281Ecu : SerialTransport {
             // readDiagnosticTroubleCodesByStatus: 58 <count> then one 3-byte record per code, padded with zeros
             0x18 -> {
                 KwpFaultsRead++
-                if (KwpFaultsCleared) kwpSend(0x58, 0x00)
+                val f = simFaults
+                if (f != null) {
+                    val now = synchronized(f) { f.map { it.copyOf() } }
+                    val out = ArrayList<Int>()
+                    out.add(0x58); out.add(now.size)
+                    for (e in now) { out.add((e[0] shr 8) and 0xFF); out.add(e[0] and 0xFF); out.add(e[1] and 0xFF) }
+                    kwpSend(*out.toIntArray())
+                }
+                else if (KwpFaultsCleared) kwpSend(0x58, 0x00)
                 else if (KwpDtcsWithoutCount) kwpSend(0x58, 0x02, 0x01, 0x2F, 0x12, 0x34, 0x24)
                 else kwpSend(0x58, 0x02, 0x02, 0x01, 0x2F, 0x12, 0x34, 0x24)
             }
-            0x14 -> { KwpFaultsCleared = true; kwpSend(0x54) }
+            0x14 -> {
+                KwpFaultsCleared = true
+                simFaults?.let { f -> synchronized(f) { f.removeAll { it[2] == 0 } } }
+                kwpSend(0x54)
+            }
             0x3E -> kwpSend(0x7E)
             else -> kwpSend(0x7F, d[0], 0x11)
         }

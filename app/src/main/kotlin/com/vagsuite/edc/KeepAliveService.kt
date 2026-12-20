@@ -111,6 +111,8 @@ class KeepAliveService : Service() {
          * Blocking: call it off the main thread.
          */
         fun startAndAwait(context: Context, text: String, timeoutMs: Long = 4000): String? {
+            // Symulacja nie ma kabla, więc usługa „connectedDevice" nie ma czego chronić, a Android 14 i tak by jej odmówił.
+            if (vagsuite.kline.Simulation.enabled) return null
             if (isRunning) return null
             start(context, text)
             val deadline = System.currentTimeMillis() + timeoutMs

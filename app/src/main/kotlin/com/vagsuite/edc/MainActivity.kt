@@ -199,6 +199,7 @@ private fun App(state: AppState = viewModel()) {
     }
 
     Scaffold(
+        topBar = { if (state.simulation) SimulationBanner() },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = { BottomBar(state) },
     ) { padding ->
@@ -251,6 +252,19 @@ private fun App(state: AppState = viewModel()) {
                 }
             }
         }
+    }
+}
+
+/** Pasek widoczny na każdym ekranie, żeby nikt nie wziął wymyślonych danych za dane z samochodu. */
+@Composable
+private fun SimulationBanner() {
+    androidx.compose.material3.Surface(color = com.vagsuite.edc.ui.WarnAmber) {
+        Text(
+            "TRYB SYMULACJI — to nie jest prawdziwy sterownik",
+            style = MaterialTheme.typography.labelLarge,
+            color = androidx.compose.ui.graphics.Color.Black,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 16.dp),
+        )
     }
 }
 

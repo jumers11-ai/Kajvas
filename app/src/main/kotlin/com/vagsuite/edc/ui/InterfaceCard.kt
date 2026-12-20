@@ -69,6 +69,47 @@ fun InterfaceCard(state: AppState, busy: Boolean = false) {
             }
         }
 
+        // Symulacja jest na wierzchu karty, nie za „Zmień…", bo ma być widać, że jest włączona.
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Switch(
+                checked = state.simulation,
+                enabled = !busy,
+                onCheckedChange = { state.setSimulation(it) },
+            )
+            Column(Modifier.padding(start = 10.dp)) {
+                Text("Tryb symulacji", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Łączy ze sterownikami udawanymi przez aplikację — bez kabla i bez auta.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (state.simulation) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Switch(
+                    checked = state.simEngineRunning,
+                    enabled = !busy,
+                    onCheckedChange = { state.setSimEngineRunning(it) },
+                )
+                Text(
+                    "Silnik pracuje (obroty > 0)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 10.dp),
+                )
+            }
+            OutlinedButton(enabled = !busy, onClick = { state.resetSimulation() }, modifier = Modifier.padding(top = 6.dp)) {
+                Text("Przywróć stan modułów", style = MaterialTheme.typography.labelLarge)
+            }
+            Text(
+                "Błędy, adaptacje i wartości są wymyślone; zapamiętują się między połączeniami, aż do przywrócenia. " +
+                    "Nie ma w symulacji odczytu ani zapisu wsadu, a kodowania aplikacja jeszcze nie ma.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+
         if (!expanded) return@SectionCard
 
         // ---------------------------------------------------------------- krok 1: rodzaj

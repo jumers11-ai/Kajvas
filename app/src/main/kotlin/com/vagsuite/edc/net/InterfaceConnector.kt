@@ -26,7 +26,9 @@ object InterfaceConnector {
      * @throws java.io.IOException z komunikatem nadającym się do pokazania użytkownikowi.
      */
     fun open(context: Context, kind: InterfaceKind, address: String = "", note: ((String) -> Unit)? = null): SerialTransport =
-        when (kind.transport) {
+        if (vagsuite.kline.Simulation.enabled) {
+            if (kind.interpreter) vagsuite.kline.Simulation.openElm() else vagsuite.kline.Simulation.openKLine()
+        } else when (kind.transport) {
             InterfaceKind.Transport.Usb -> UsbConnector.open(context, note = note)
             InterfaceKind.Transport.BluetoothSpp -> {
                 require(address) { "Nie wybrano adaptera Bluetooth." }

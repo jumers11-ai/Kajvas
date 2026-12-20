@@ -38,6 +38,7 @@ object UsbConnector {
      * Blocking while the system dialog is up: call it from a worker thread.
      */
     fun ensurePermission(context: Context, permissionTimeoutMs: Long = 30_000, deviceIndex: Int = 0): String? {
+        if (vagsuite.kline.Simulation.enabled) return null
         val app = context.applicationContext
         val manager = app.getSystemService(Context.USB_SERVICE) as UsbManager
         val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(manager)
@@ -59,6 +60,7 @@ object UsbConnector {
         deviceIndex: Int = 0,
         note: ((String) -> Unit)? = null,
     ): SerialTransport {
+        if (vagsuite.kline.Simulation.enabled) return vagsuite.kline.Simulation.openKLine()
         val app = context.applicationContext
         val manager = app.getSystemService(Context.USB_SERVICE) as UsbManager
         val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(manager)

@@ -117,6 +117,27 @@ Wybrany interfejs jest wspólny dla całej aplikacji, a ekrany wymagające kabla
 | **Sterownik** | Karta „Co działa dla której rodziny” mówi wprost, czego się spodziewać: EDC15 — odczyt i zapis, ME7 — odczyt wsadu, EDC16 — nic. **Rozpoznanie sterownika dzieje się samo**, a odczyt wsadu idzie ścieżką właściwą dla tego, co odpowiedziało: EDC15 programem ładującym w RAM-ie, **ME7 przez KWP2000** (sesja rozwojowa, dostęp zabezpieczający, upload, a na koniec sekwencja gasząca bit, który w ME7 ustawia samo zalogowanie — bez niej sterownik zapisałby kod P0602). Rozmiar pamięci ME7 rozpoznaje się pytaniem do sterownika. Rodzinę można też **wymusić ręcznie** — potrzebne dlatego, że część wsadów ME7 w ogóle nie podaje nazwy rodziny w identyfikacji i automat wypada wtedy jako niepewny. **Zapisu ME7 nie ma** i aplikacja mówi to wprost: przerwany zapis ME7 zostawia stan, z którego nie umie wyjść.: przed odczytem i przed zapisem aplikacja pyta sterownik, czym jest (sam odczyt identyfikacji), i zatrzymuje się, gdy odpowie, że nie jest EDC15 — zamiast wysyłać mu klucze logowania, których nie zna. Wariant EDC15 dobiera się sam. Odczyt całych 512 KB i zapis wsadu z powrotem przez KWP2000 z loaderem w RAM-ie, z wyborem wariantu i prędkości, zapisem sektorowym lub pełnym, weryfikacją i trybem awaryjnym. |
 | **Narzędzia** | Podgląd i edytor szesnastkowy, przeglądarka logów VCDS (wykres, statystyki kanałów, kursor czasu i sterowanie śladem na mapie), kalkulator EOI, ekstrapolacja czasów wtrysku, dekoder VIN, edytor ukrytych map. |
 
+## Tryb symulacji
+
+Przełącznik **Tryb symulacji** jest na górze karty „Interfejs” (ekran Na żywo). Po włączeniu aplikacja łączy się
+z udawanym sterownikiem zamiast z kablem, więc nie trzeba auta ani przejściówki, a na każdym ekranie świeci pasek
+„TRYB SYMULACJI”. Przy ELM327 (dowolny sposób połączenia) odpowiada symulowany adapter z kilkoma parametrami
+i dwoma kodami P.
+
+Sterownik odpowiada na **dowolny adres** z listy modułów (silnik, ABS, klimatyzacja, poduszki, zegary, bramka CAN
+i reszta katalogu), w obu protokołach — KW1281 i KWP2000 (rodzina EDC16). Działają: identyfikacja, dane na żywo
+(wartości się zmieniają), odczyt i kasowanie błędów, adaptacje i tryb podstawowy, próba zapisu do pamięci.
+Stan modułu przeżywa zamknięcie połączenia — skasowany błąd nie wraca po ponownym połączeniu, a zapisana adaptacja
+jest widoczna przy następnym odczycie — do chwili użycia „Przywróć stan modułów”. Usterka oznaczona w profilu
+jako trwała wraca po skasowaniu, tak jak na prawdziwym aucie. Przełącznik „Silnik pracuje” pozwala sprawdzić
+obie gałęzie próby zapisu do pamięci.
+
+**Czego to nie jest.** Numery części, kody błędów i kanały adaptacji są wymyślone, a wartości pomiarowe to poprawnie
+zakodowane, ale dowolne liczby. Symulacja pokazuje, że działa obsługa po stronie aplikacji — nie, że zadziała na
+konkretnym sterowniku. Nie obejmuje odczytu i zapisu wsadu, a **kodowania aplikacja jeszcze nie ma**.
+Włączenie symulacji nie jest zapamiętywane między uruchomieniami, żeby nikt nie podłączył się do prawdziwego auta,
+widząc dane wymyślone przez program.
+
 ## Edytor map EDC16 (U1, U31, U34)
 
 Pliki EDC16 otwierają się w tym samym edytorze co EDC15, ale z dwiema istotnymi różnicami.

@@ -762,6 +762,37 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     /** Ostatnio używany kod logowania; nie jest hasłem do niczego poza tym jednym sterownikiem. */
     // ===========================================================================================================
+    // Tryb symulacji
+    // ===========================================================================================================
+
+    /**
+     * Czy aplikacja rozmawia z symulatorem zamiast z kablem. Celowo NIE jest zapamiętywany między uruchomieniami:
+     * po ponownym starcie ktoś, kto zapomniał o włączonej symulacji, podpiąłby się „do prawdziwego" samochodu,
+     * widząc dane, które wymyślił program.
+     */
+    var simulation: Boolean by mutableStateOf(vagsuite.kline.Simulation.enabled)
+        private set
+
+    /** Czy symulowany silnik pracuje; przy pracującym próba zapisu do pamięci słusznie odmawia. */
+    var simEngineRunning: Boolean by mutableStateOf(vagsuite.kline.Simulation.engineRunning)
+        private set
+
+    fun setSimulation(on: Boolean) {
+        vagsuite.kline.Simulation.enabled = on
+        simulation = on
+    }
+
+    fun setSimEngineRunning(on: Boolean) {
+        vagsuite.kline.Simulation.engineRunning = on
+        simEngineRunning = on
+    }
+
+    /** Przywraca symulowane moduły do stanu wyjściowego: wracają skasowane błędy, adaptacje do wartości początkowych. */
+    fun resetSimulation() {
+        vagsuite.kline.Simulation.reset()
+    }
+
+    // ===========================================================================================================
     // Mapy EDC16: adresy nie pochodzą z aplikacji
     // ===========================================================================================================
 
