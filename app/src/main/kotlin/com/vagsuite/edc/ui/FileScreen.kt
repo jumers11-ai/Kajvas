@@ -109,6 +109,27 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
             }
         }
 
+        if (session != null && session.isEdc16) {
+            SectionCard("Plik EDC16", accent = WarnAmber) {
+                Text(
+                    session.edc16?.label ?: "EDC16",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "Parser EDC15 nie dotyka tego pliku \u2014 EDC16 ma inny uk\u0142ad i inny procesor " +
+                        "(MPC5xx, big-endian), wi\u0119c jego wynik by\u0142by zbiorem przypadkowych " +
+                        "adres\u00F3w. Mapy wczytasz z pliku definicji albo znajdziesz wyszukiwark\u0105.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                OutlinedButton(
+                    onClick = { state.goRoot(Screen.Edc16) },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { Text("Mapy EDC16", style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+
         if (session != null) {
             val c = checksum
             SectionCard(
@@ -133,13 +154,13 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(onClick = {
+                    Button(enabled = session.supportsChecksumFix, onClick = {
                         state.runJob("Sprawdzanie sum kontrolnych…") {
                             val r = withContext(Dispatchers.Default) { session.verifyChecksums() }
                             checksum = r
                         }
                     }) { Text("Sprawdź", style = MaterialTheme.typography.labelLarge) }
-                    Button(onClick = {
+                    Button(enabled = session.supportsChecksumFix, onClick = {
                         state.runJob("Poprawianie sum kontrolnych…") {
                             val r = withContext(Dispatchers.Default) { session.fixChecksums("Poprawa sum kontrolnych") }
                             checksum = r
@@ -147,6 +168,19 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                             else "Nie udało się poprawić: ${r.CalculationResult.name}"
                         }
                     }) { Text("Popraw", style = MaterialTheme.typography.labelLarge) }
+                }
+                if (!session.supportsChecksumFix) {
+                    Text(
+                        "Zrobiona jest wy\u0142\u0105cznie korekcja sum EDC15P. Na pliku EDC16 wpisa\u0142aby " +
+                            "wyliczone warto\u015Bci pod adresy EDC15, czyli po cichu uszkodzi\u0142a plik w " +
+                            "miejscach bez zwi\u0105zku z sumami \u2014 dlatego te przyciski s\u0105 " +
+                            "wy\u0142\u0105czone, a nie udaj\u0105, \u017Ce co\u015B poprawiaj\u0105. " +
+                            "Sumy EDC16 popraw narz\u0119dziem, kt\u00F3re ten sterownik obs\u0142uguje, " +
+                            "zanim wgrasz plik.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarnAmber,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
                 Text(
                     "Zawsze popraw sumy kontrolne przed zapisem zmienionego wsadu do sterownika: EDC15 przy " +

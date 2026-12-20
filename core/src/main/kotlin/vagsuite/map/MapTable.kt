@@ -33,7 +33,8 @@ data class CellRef(val row: Int, val col: Int)
  *  - with IsUpsideDown (application default true) the LAST file row is shown at the TOP (display row 0).
  *
  * All indices of this class are DISPLAY indices unless the name says "file". Cells hold the signed raw value
- * (so the sign conversion above is already applied); [writeTo] stores `raw and 0xFFFF` as a little-endian word,
+ * (so the sign conversion above is already applied); [writeTo] stores the cells in the format given by [cell]
+ * (EDC15 by default: `raw and 0xFFFF` as a little-endian word),
  * which is what MapViewerEx.GetDataFromGridView + Tools.savedatatobinary do.
  */
 class MapTable(
@@ -46,7 +47,14 @@ class MapTable(
      * Userdescription == name), which for duplicate names shows the wrong symbol's axes. Default false = use
      * [symbol] itself (identical whenever names are unique).
      */
-    faithfulNameLookup: Boolean = false
+    faithfulNameLookup: Boolean = false,
+    /**
+     * Jak komórki leżą w pliku. Domyślnie format EDC15 (16-bitowe słowo little-endian), więc mapy EDC15 czytają
+     * się dokładnie jak dotąd; EDC16 podaje tu swój format, bo MPC5xx jest big-endian.
+     */
+    val cell: CellFormat = CellFormat.Edc15,
+    /** Format wartości na osiach; domyślnie taki sam jak komórek. */
+    val axisCell: CellFormat = cell,
 ) {
     private val dims: SymbolHelper =
         if (faithfulNameLookup) (findByName(symbols, symbol.Varname) ?: symbol) else symbol
@@ -108,9 +116,9 @@ class MapTable(
         }
         // PORT: an odd Length makes Tools.reverseEndian return an all-zero array in the original (and a write
         // would zero the region). The words are read normally here instead and only whole words are written back.
-        cellCount = if (columns > 0) length / 2 else 0
+        cellCount = if (columns > 0) length / cell.bytes else 0
         cells = IntArray(cellCount)
-        for (i in 0 until cellCount) cells[i] = signed16(readWord(image, readAddress + 2 * i))
+        for (i in 0 until cellCount) cells[i] = cell.read(image, readAddress + cell.bytes * i)
         original = cells.copyOf()
         rows = if (columns > 0 && cellCount > 0) (cellCount + columns - 1) / columns else 0
         kind = when {
@@ -118,10 +126,10 @@ class MapTable(
             columns == 1 -> MapKind.Curve
             else -> MapKind.Map
         }
-        val xv = readAxis(image, xAxisAddress, dims.Y_axis_length)
+        val xv = readAxis(image, xAxisAddress, dims.Y_axis_length, axisCell)
         for (i in xv.indices) if (xv[i] > 0xF000) xv[i] = xv[i] - 0x10000
         xAxisRaw = xv
-        yAxisRaw = readAxis(image, yAxisAddress, dims.X_axis_length)
+        yAxisRaw = readAxis(image, yAxisAddress, dims.X_axis_length, axisCell)
     }
 
     // =====================================================================================================
@@ -162,7 +170,7 @@ class MapTable(
      */
     fun setRawAt(row: Int, col: Int, raw: Int, validate: Boolean = true, hexEntry: Boolean = false): Boolean {
         if (!hasCell(row, col)) return false
-        if (validate && !isEntryValid(raw, hexEntry)) return false
+        if (validate && !isEntryValid(raw, hexEntry, cell.rawMax)) return false
         cells[fileIndex(row, col)] = raw
         return true
     }
@@ -239,12 +247,8 @@ class MapTable(
 
     /** The bytes that go to the image: 2 * cellCount bytes, little-endian words of `raw and 0xFFFF`, file order. */
     fun toBytes(): ByteArray {
-        val out = ByteArray(cellCount * 2)
-        for (i in 0 until cellCount) {
-            val v = cells[i] and 0xFFFF
-            out[2 * i] = (v and 0xFF).toByte()
-            out[2 * i + 1] = ((v shr 8) and 0xFF).toByte()
-        }
+        val out = ByteArray(cellCount * cell.bytes)
+        for (i in 0 until cellCount) cell.write(out, cell.bytes * i, cells[i])
         return out
     }
 
@@ -474,8 +478,8 @@ class MapTable(
         private fun argb(c: IntArray): Int = (0xFF shl 24) or (c[0] shl 16) or (c[1] shl 8) or c[2]
 
         /** Entry limits of gridView1_ValidatingEditor for a 16-bit map (see [setRawAt]). */
-        fun isEntryValid(raw: Int, hexEntry: Boolean = false): Boolean =
-            if (hexEntry) raw <= 0xFFFF else Math.abs(raw.toLong()) <= 78643L
+        fun isEntryValid(raw: Int, hexEntry: Boolean = false, rawMax: Int = 0xFFFF): Boolean =
+            if (hexEntry) raw <= rawMax else Math.abs(raw.toLong()) <= 78643L
 
         /**
          * MapViewerEx.ShowTable sign rule: a 16-bit word above 0xF000 is shown negative
@@ -494,14 +498,19 @@ class MapTable(
         internal fun readWord(image: ByteArray, at: Int): Int = image.u8(at) or (image.u8(at + 1) shl 8)
 
         /** Tools.readdatafromfileasint: [count] unsigned LE words at [address] (zeros when the address is 0). */
-        internal fun readAxis(image: ByteArray, address: Int, count: Int): IntArray {
+        internal fun readAxis(
+            image: ByteArray,
+            address: Int,
+            count: Int,
+            fmt: CellFormat = CellFormat.Edc15,
+        ): IntArray {
             val out = IntArray(if (count > 0) count else 0)
             if (address > 0) {
                 val a = wrapAddress(address, image.size)
                 for (i in out.indices) {
-                    val p = a + 2 * i
+                    val p = a + fmt.bytes * i
                     // PORT: the original throws EndOfStreamException past the end of the file; zeros here
-                    out[i] = if (p >= 0 && p + 1 < image.size) readWord(image, p) else 0
+                    out[i] = if (p >= 0 && p + fmt.bytes <= image.size) fmt.readRaw(image, p) else 0
                 }
             }
             return out

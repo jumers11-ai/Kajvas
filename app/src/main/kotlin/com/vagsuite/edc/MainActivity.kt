@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vagsuite.edc.ui.Edc16Screen
 import com.vagsuite.edc.ui.EcuScreen
 import com.vagsuite.edc.ui.AdaptationScreen
 import com.vagsuite.edc.ui.ObdScreen
@@ -119,6 +120,24 @@ private fun App(state: AppState = viewModel()) {
     // A VCDS log is text, not an ECU image, so it gets its own picker and goes to the log viewer's inbox.
     // Plik z opisami kodów usterek. Aplikacja nie zawiera bazy opisów dla kodów spoza normy, więc dostarcza ją
     // użytkownik — plik zostaje zapisany i wczytuje się przy każdym starcie.
+    // Definicje map EDC16. Adresy map zależą od wersji oprogramowania sterownika, więc dostarcza je użytkownik;
+    // aplikacja nie ma i nie udaje, że ma, wbudowanej listy adresów dla EDC16.
+    val mapDefsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            state.runJob("Wczytywanie definicji map\u2026") {
+                val name = displayNameOf(context, uri)
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+                if (text == null) {
+                    state.toast = "Nie uda\u0142o si\u0119 odczyta\u0107 pliku z definicjami."
+                } else {
+                    state.importMapDefinitions(text, name)
+                }
+            }
+        }
+    }
+
     val labelsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             state.runJob("Wczytywanie opisów kodów…") {
@@ -199,6 +218,7 @@ private fun App(state: AppState = viewModel()) {
                 is Screen.Adaptation -> AdaptationScreen(state)
                 is Screen.Obd -> ObdScreen(state, onImportLabels = { labelsLauncher.launch(arrayOf("*/*")) })
                 is Screen.RamProbe -> RamProbeScreen(state)
+                is Screen.Edc16 -> Edc16Screen(state, onImportDefs = { mapDefsLauncher.launch(arrayOf("*/*")) })
                 is Screen.Tools -> ToolsScreen(state)
                 is Screen.Hex -> {
                     val session = state.session

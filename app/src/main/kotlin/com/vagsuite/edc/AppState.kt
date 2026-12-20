@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vagsuite.map.HiddenMapNames
+import vagsuite.map.MapDefFile
+import vagsuite.map.MapDefinition
 import vagsuite.map.TuningCodeBlocks
 import vagsuite.model.SymbolHelper
 import vagsuite.patch.HiddenMaps
@@ -30,6 +32,7 @@ sealed interface Screen {
     data object Adaptation : Screen
     data object Obd : Screen
     data object RamProbe : Screen
+    data object Edc16 : Screen
     data object Tools : Screen
     data class Hex(val address: Int) : Screen
 }
@@ -758,6 +761,62 @@ class AppState(app: Application) : AndroidViewModel(app) {
     }
 
     /** Ostatnio używany kod logowania; nie jest hasłem do niczego poza tym jednym sterownikiem. */
+    // ===========================================================================================================
+    // Mapy EDC16: adresy nie pochodzą z aplikacji
+    // ===========================================================================================================
+
+    /**
+     * Mapy EDC16 dokładane do sesji pochodzą z pliku definicji użytkownika albo z wyszukiwarki kształtów.
+     * Aplikacja nie zawiera wbudowanych adresów map EDC16, bo zależą one od wersji oprogramowania sterownika,
+     * a nie od jego modelu — zmyślony adres psułby plik po cichu.
+     */
+    var mapDefSummary: String by mutableStateOf("")
+        private set
+
+    var mapDefProblems: List<String> by mutableStateOf(emptyList())
+        private set
+
+    var mapDefCount: Int by mutableStateOf(0)
+        private set
+
+    /** Kategorie symboli, które zostały dołożone, a nie wyliczone przez parser — tylko te wolno usuwać. */
+    private val importedCategories = setOf("Mapy z definicji", "Znalezione w pliku")
+
+    /** Wczytuje definicje z tekstu; zwraca liczbę map dodanych do sesji. */
+    fun importMapDefinitions(text: String, fileName: String): Int {
+        val s = session ?: return 0
+        val r = MapDefFile.parse(text, s.image.size)
+        val added = s.addMapDefinitions(r.maps)
+        mapDefProblems = r.problems
+        mapDefCount = countImported()
+        mapDefSummary = r.summary + " Z pliku " + fileName + " doda\u0142em " + added + " do listy map."
+        revision = s.revision
+        return added
+    }
+
+    /** Dokłada mapy znalezione przez wyszukiwarkę; zwraca liczbę dodanych. */
+    fun addFoundMaps(defs: List<MapDefinition>): Int {
+        val s = session ?: return 0
+        val added = s.addMapDefinitions(defs)
+        mapDefCount = countImported()
+        revision = s.revision
+        return added
+    }
+
+    /** Usuwa wszystkie dołożone mapy (parsera EDC15 to nie dotyka). */
+    fun clearImportedMaps(): Int {
+        val s = session ?: return 0
+        val removed = s.clearMapDefinitions(importedCategories)
+        mapDefProblems = emptyList()
+        mapDefSummary = if (removed > 0) "Usun\u0105\u0142em " + removed + " dołożonych map." else ""
+        mapDefCount = countImported()
+        revision = s.revision
+        return removed
+    }
+
+    private fun countImported(): Int =
+        session?.parse?.symbols?.count { it.Category in importedCategories } ?: 0
+
     var loginCode: String by mutableStateOf(prefs.getString("loginCode", "") ?: "")
         private set
 

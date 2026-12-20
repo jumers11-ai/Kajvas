@@ -1,0 +1,256 @@
+package com.vagsuite.edc.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.vagsuite.edc.AppState
+import com.vagsuite.edc.Screen
+import vagsuite.edc16.Edc16MapFinder
+import vagsuite.edc16.MapCandidate
+import vagsuite.map.CellFormat
+
+/**
+ * Mapy w pliku EDC16: skąd aplikacja ma wiedzieć, gdzie leżą.
+ *
+ * Dlaczego ten ekran w ogóle istnieje: dla EDC15 adresy map wylicza wbudowany parser, bo układ tych plików jest
+ * rozpoznany. W EDC16 adresy map zależą od konkretnej wersji oprogramowania, a nie od modelu sterownika — dwa
+ * egzemplarze EDC16U34 z różnymi numerami oprogramowania mają mapy gdzie indziej. Dlatego adresy biorą się albo
+ * z pliku definicji, który dostarcza użytkownik, albo z wyszukiwarki kształtów. Wbudowanej listy adresów tu nie
+ * ma i nie będzie, dopóki nie będzie skąd jej wziąć: zmyślony adres psuje plik po cichu.
+ */
+@Composable
+fun Edc16Screen(state: AppState, onImportDefs: () -> Unit) {
+    val session = state.session
+    if (session == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            EmptyState("Nie otwarto pliku.", "Pliki") { state.goRoot(Screen.Files) }
+        }
+        return
+    }
+    val detection = session.edc16
+    var candidates by remember { mutableStateOf<List<MapCandidate>>(emptyList()) }
+    var wordCells by remember { mutableStateOf(true) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ScreenHeader("EDC16", "Mapy w pliku EDC16U1, EDC16U31 i EDC16U34")
+
+        SectionCard(
+            "Rozpoznanie pliku",
+            accent = if (detection?.sizeProblem != null) FailRed else if (detection?.certain == true) OkGreen else WarnAmber,
+        ) {
+            if (detection == null) {
+                Text(
+                    "Ten plik nie wygląda na odczyt EDC16. EDC16U1 ma 1 MB, a EDC16U31 i EDC16U34 po 2 MB.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                Text(detection.label, style = MaterialTheme.typography.bodyMedium)
+                KeyValue("Rozmiar pliku", session.image.size.toString() + " B")
+                if (detection.identText.isNotBlank()) KeyValue("Napis w pliku", detection.identText)
+                detection.variant?.let {
+                    KeyValue("Procesor", it.mcu)
+                    KeyValue("EEPROM", it.eeprom)
+                }
+                if (detection.candidates.size > 1) {
+                    Text(
+                        "U31 i U34 mają ten sam rozmiar flasha, więc sam plik ich nie rozróżnia — wariant " +
+                            "odczytasz z naklejki na sterowniku. Dla edycji map nie ma to znaczenia, ale ma przy " +
+                            "wgrywaniu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        }
+
+        SectionCard("Zanim zaczniesz: sumy kontrolne", accent = WarnAmber) {
+            Text(
+                "Korekcja sum kontrolnych EDC16 nie jest tu zrobiona — zaimplementowana jest wyłącznie dla " +
+                    "EDC15P. Dlatego przyciski od sum kontrolnych są dla tego pliku wyłączone, a nie udające, " +
+                    "że coś poprawiają: puszczone na plik EDC16 wpisałyby wyliczone wartości pod adresy EDC15 i " +
+                    "uszkodziły plik w miejscach bez związku z sumami.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Co z tego wynika w praktyce: plik po edycji zapisz i popraw sumy narzędziem, które EDC16 " +
+                    "obsługuje, zanim go wgrasz. Wgrywanie EDC16 ze sterownika tą aplikacją też jest " +
+                    "zablokowane z tego samego powodu.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+
+        SectionCard("Definicje map") {
+            Text(
+                "Plik tekstowy, jedna mapa w linii, pola po średniku:",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "nazwa; adres hex; kolumny; wiersze; format; mnożnik; offset; jednostka; oś X hex; oś Y hex",
+                style = TechStyle,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                "Dawka wtrysku; 1A2B40; 16; 16; u16be; 0.01; 0; mg/wtrysk; 1A2B00; 1A2B20",
+                style = TechStyle,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Text(
+                "Wymagane są cztery pierwsze pola. Formaty: u8, s8, u16be, s16be, u16le, s16le. Domyślny dla " +
+                    "EDC16 to u16be, bo MPC5xx jest big-endian — ta sama tablica odczytana odwrotnie daje " +
+                    "bezsens, a zapisana odwrotnie psuje plik.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onImportDefs) {
+                    Text("Wczytaj definicje", style = MaterialTheme.typography.labelLarge)
+                }
+                if (state.mapDefCount > 0) {
+                    OutlinedButton(onClick = { state.clearImportedMaps() }) {
+                        Text("Usuń wczytane", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            if (state.mapDefSummary.isNotBlank()) {
+                Text(
+                    state.mapDefSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.mapDefProblems.isEmpty()) OkGreen else WarnAmber,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            for (p in state.mapDefProblems.take(8)) {
+                Text(p, style = MaterialTheme.typography.bodySmall, color = WarnAmber, modifier = Modifier.padding(top = 2.dp))
+            }
+            if (state.mapDefProblems.size > 8) {
+                Text(
+                    "…i jeszcze " + (state.mapDefProblems.size - 8) + " takich linii.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarnAmber,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+
+        SectionCard("Wyszukiwarka kształtów") {
+            Text(
+                "Gdy definicji nie ma: mapy leżą obok swoich osi, a oś to ciąg wartości rosnących gładko. " +
+                    "Wyszukiwarka znajduje takie ciągi i sprawdza, co leży zaraz za nimi — dwie osie i blok o " +
+                    "długości ich iloczynu to kształt tablicy.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Czego nie daje: nazw, jednostek ani przeliczników — tych w pliku nie ma, siedzą w pliku " +
+                    "DAMOS/A2L. Daje też fałszywe trafienia, bo każdy rosnący ciąg bajtów wygląda jak oś. To są " +
+                    "propozycje do obejrzenia, a nie rozpoznane mapy.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Switch(checked = wordCells, onCheckedChange = { wordCells = it })
+                Text(
+                    if (wordCells) "Komórki 16-bitowe (u16be)" else "Komórki jednobajtowe (u8)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = state.busy == null,
+                    onClick = {
+                        state.runJob("Szukanie kształtów map…") {
+                            val fmt = if (wordCells) CellFormat.Edc16Word else CellFormat.Edc16Byte
+                            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                Edc16MapFinder.find(session.image, fmt)
+                            }
+                            candidates = found
+                            state.toast =
+                                if (found.isEmpty()) "Nie znalazłem niczego o kształcie mapy."
+                                else "Propozycji: " + found.size + "."
+                        }
+                    },
+                ) { Text("Szukaj", style = MaterialTheme.typography.labelLarge) }
+                if (candidates.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            val n = state.addFoundMaps(candidates.map { it.toDefinition() })
+                            state.toast = "Dodano " + n + " do listy map."
+                        },
+                    ) { Text("Dodaj do listy map", style = MaterialTheme.typography.labelLarge) }
+                }
+            }
+        }
+
+        if (candidates.isNotEmpty()) {
+            SectionCard(
+                "Znalezione kształty",
+                trailing = { StatusPill(candidates.size.toString(), MaterialTheme.colorScheme.primary) },
+            ) {
+                for (c in candidates.take(40)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(
+                            "%X".format(c.address) + "  \u2014  " + c.columns + " \u00D7 " + c.rows +
+                                "  (" + c.cell.label + ")",
+                            style = TechStyle,
+                        )
+                        Text(
+                            c.why,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(
+                            onClick = {
+                                val def = c.toDefinition()
+                                state.addFoundMaps(listOf(def))
+                                state.go(Screen.MapEditor(def.name, def.address.toLong()))
+                            },
+                        ) { Text("Otwórz w edytorze", style = MaterialTheme.typography.labelLarge) }
+                    }
+                }
+                if (candidates.size > 40) {
+                    Text(
+                        "Pokazuję pierwsze 40 z " + candidates.size + ".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { state.goRoot(Screen.MapList) }) {
+                Text("Lista map", style = MaterialTheme.typography.labelLarge)
+            }
+            OutlinedButton(onClick = { state.goRoot(Screen.Files) }) {
+                Text("Pliki", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}

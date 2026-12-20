@@ -117,6 +117,59 @@ Wybrany interfejs jest wspólny dla całej aplikacji, a ekrany wymagające kabla
 | **Sterownik** | Karta „Co działa dla której rodziny” mówi wprost, czego się spodziewać: EDC15 — odczyt i zapis, ME7 — odczyt wsadu, EDC16 — nic. **Rozpoznanie sterownika dzieje się samo**, a odczyt wsadu idzie ścieżką właściwą dla tego, co odpowiedziało: EDC15 programem ładującym w RAM-ie, **ME7 przez KWP2000** (sesja rozwojowa, dostęp zabezpieczający, upload, a na koniec sekwencja gasząca bit, który w ME7 ustawia samo zalogowanie — bez niej sterownik zapisałby kod P0602). Rozmiar pamięci ME7 rozpoznaje się pytaniem do sterownika. Rodzinę można też **wymusić ręcznie** — potrzebne dlatego, że część wsadów ME7 w ogóle nie podaje nazwy rodziny w identyfikacji i automat wypada wtedy jako niepewny. **Zapisu ME7 nie ma** i aplikacja mówi to wprost: przerwany zapis ME7 zostawia stan, z którego nie umie wyjść.: przed odczytem i przed zapisem aplikacja pyta sterownik, czym jest (sam odczyt identyfikacji), i zatrzymuje się, gdy odpowie, że nie jest EDC15 — zamiast wysyłać mu klucze logowania, których nie zna. Wariant EDC15 dobiera się sam. Odczyt całych 512 KB i zapis wsadu z powrotem przez KWP2000 z loaderem w RAM-ie, z wyborem wariantu i prędkości, zapisem sektorowym lub pełnym, weryfikacją i trybem awaryjnym. |
 | **Narzędzia** | Podgląd i edytor szesnastkowy, przeglądarka logów VCDS (wykres, statystyki kanałów, kursor czasu i sterowanie śladem na mapie), kalkulator EOI, ekstrapolacja czasów wtrysku, dekoder VIN, edytor ukrytych map. |
 
+## Edytor map EDC16 (U1, U31, U34)
+
+Pliki EDC16 otwierają się w tym samym edytorze co EDC15, ale z dwiema istotnymi różnicami.
+
+**Kolejność bajtów.** EDC15 stoi na C167 (little-endian), a EDC16 na MPC5xx PowerPC (**big-endian**). Ta sama
+tablica odczytana z odwrotną kolejnością bajtów daje wartości bez sensu, a zapisana odwrotnie psuje plik.
+Dlatego kolejność bajtów jest cechą mapy, a nie założeniem edytora: formaty to `u8`, `s8`, `u16be`, `s16be`,
+`u16le`, `s16le`. Dla EDC16 domyślny jest `u16be`.
+
+**Adresy map nie pochodzą z aplikacji.** W EDC16 adresy map zależą od wersji oprogramowania sterownika, a nie
+od jego modelu — dwa egzemplarze EDC16U34 z różnymi numerami oprogramowania mają mapy gdzie indziej. Wbudowanej
+listy adresów tu nie ma i nie będzie, dopóki nie będzie skąd jej wziąć; zmyślony adres psuje plik po cichu.
+Adresy biorą się więc z dwóch źródeł:
+
+1. **Plik definicji** — tekst, jedna mapa w linii, pola po średniku:
+
+   ```
+   # nazwa; adres hex; kolumny; wiersze; format; mnożnik; offset; jednostka; oś X hex; oś Y hex
+   Dawka wtrysku; 1A2B40; 16; 16; u16be; 0.01; 0; mg/wtrysk; 1A2B00; 1A2B20
+   Ogranicznik dymienia; 1A3000; 16; 1; u8
+   ```
+
+   Wymagane są cztery pierwsze pola. Błędna linia nie przerywa wczytywania — dostaje swój numer i powód.
+
+2. **Wyszukiwarka kształtów** — gdy definicji nie ma. Mapy leżą obok swoich osi, a oś to ciąg wartości
+   rosnących gładko; wyszukiwarka znajduje takie ciągi i sprawdza, co leży zaraz za nimi. Dwie osie i blok o
+   długości ich iloczynu to kształt tablicy. **Nie** daje nazw, jednostek ani przeliczników — tych w pliku nie
+   ma, siedzą w pliku DAMOS/A2L — i daje fałszywe trafienia, bo każdy rosnący ciąg bajtów wygląda jak oś. To są
+   propozycje do obejrzenia w edytorze, a nie rozpoznane mapy.
+
+### Warianty i rozmiar pliku
+
+| Wariant | Procesor | Flash | EEPROM |
+| --- | --- | --- | --- |
+| EDC16U1 | MPC555 / MPC556 | 1 MB | 95320 |
+| EDC16U31 | MPC563 / MPC564 | 2 MB | 95320 |
+| EDC16U34 | MPC561 / MPC562 | 2 MB | 95320 |
+
+Rozmiar jest sprawdzany przy otwarciu, bo pomylenie wariantu kończy się zabitym sterownikiem (wgranie pliku
+1 MB do sterownika z 2 MB flasha). U31 i U34 mają ten sam rozmiar, więc samego pliku nie da się między nimi
+rozstrzygnąć — aplikacja mówi wtedy wprost, że pasują oba, zamiast zgadywać. Napis `EDC16U…` znaleziony w pliku
+rozstrzyga; sprzeczność napisu z rozmiarem jest zgłaszana, a nie uśredniana.
+
+### Czego dla EDC16 nie ma
+
+- **Korekcji sum kontrolnych.** Zrobiona jest wyłącznie dla EDC15P. Puszczona na plik EDC16 wpisałaby wyliczone
+  wartości pod adresy EDC15, czyli po cichu uszkodziła plik w miejscach bez związku z sumami — dlatego przyciski
+  od sum są dla tych plików **wyłączone**, a nie udające, że coś poprawiają. Plik po edycji zapisz i popraw sumy
+  narzędziem, które EDC16 obsługuje, zanim go wgrasz.
+- **Wgrywania i zgrywania EDC16 przez tę aplikację.** Ścieżka zapisu do sterownika przyjmuje wyłącznie pliki
+  512 kB (EDC15), więc plik EDC16 nie zostanie tam wysłany.
+- **Nazw map.** Bez pliku DAMOS/A2L nie ma skąd ich wziąć.
+
 ## Sprzęt
 
 Kabel **KKL** („głupi", bez interpretera) na układzie FTDI FT232R, CH340, CP210x lub PL2303 i **przejściówka

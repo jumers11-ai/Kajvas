@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.vagsuite.edc.AppState
 import com.vagsuite.edc.LiveBus
 import com.vagsuite.edc.LiveSession
+import vagsuite.map.CellFormat
 import vagsuite.map.CellRef
 import vagsuite.map.CellSelection
 import vagsuite.map.MapEditSession
@@ -109,7 +110,10 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
     // niewidoczne, a „Zapisz do wsadu" nadpisałoby je starymi komórkami. Nasze własne zapisy najpierw zatwierdzają
     // tabelę, więc przebudowa po zapisie daje te same wartości.
     val edit = remember(symbol.Varname, symbol.Flash_start_address, state.revision) {
-        MapEditSession(MapTable(session.image, symbol, session.parse.symbols), viewType)
+        // Format komórki bierze się z symbolu: mapy EDC16 są big-endian, mapy EDC15 little-endian. Pusta
+        // wartość = format EDC15, czyli zachowanie sprzed dodania EDC16.
+        val fmt = CellFormat.parse(symbol.CellFmt) ?: CellFormat.Edc15
+        MapEditSession(MapTable(session.image, symbol, session.parse.symbols, cell = fmt), viewType)
     }
     edit.viewType = viewType
     val table = edit.table

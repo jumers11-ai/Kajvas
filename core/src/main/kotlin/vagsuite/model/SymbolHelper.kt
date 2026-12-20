@@ -21,6 +21,13 @@ class SymbolHelper {
     var Symbol_number: Int = 0
     var Selected: Boolean = false
     var Symbol_type: Int = 0
+
+    /**
+     * Nazwa formatu komórki w pliku (vagsuite.map.CellFormat.label); pusta = format EDC15, czyli 16-bitowe
+     * słowo little-endian. Mapy EDC16 ustawiają tu swój format, bo MPC5xx jest big-endian i ta sama tablica
+     * odczytana odwrotnie daje bezsens, a zapisana odwrotnie psuje plik.
+     */
+    var CellFmt: String = ""
     var Internal_address: Int = 0
     var Flash_start_address: Long = 0
     var Symbol_number_ECU: Int = 0
