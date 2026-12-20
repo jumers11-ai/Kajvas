@@ -777,11 +777,13 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var simEngineRunning: Boolean by mutableStateOf(vagsuite.kline.Simulation.engineRunning)
         private set
 
+    @JvmName("applySimulation")
     fun setSimulation(on: Boolean) {
         vagsuite.kline.Simulation.enabled = on
         simulation = on
     }
 
+    @JvmName("applySimEngineRunning")
     fun setSimEngineRunning(on: Boolean) {
         vagsuite.kline.Simulation.engineRunning = on
         simEngineRunning = on
