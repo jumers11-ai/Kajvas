@@ -199,7 +199,7 @@ fun main() {
         val yAt = p
         for (i in 0 until 6) { CellFormat.Edc16Word.write(image, p, 10 * (i + 1)); p += 2 }
         val dataAt = p
-        for (i in 0 until 48) { CellFormat.Edc16Word.write(image, p, 0x4000 + (i % 3)); p += 2 }
+        for (i in 0 until 48) { CellFormat.Edc16Word.write(image, p, 0x4000 + 8 * i); p += 2 }
 
         val found = Edc16MapFinder.find(image, CellFormat.Edc16Word)
         val hit = found.firstOrNull { it.address == dataAt }
@@ -210,6 +210,22 @@ fun main() {
         same(hit.yAxisAddress, yAt, "adres osi Y")
         same(hit.cellCount, 48, "liczba komórek")
         ck(hit.why.contains("dwie"), "propozycja mówi, na jakiej podstawie powstała: " + hit.why)
+
+        // te same osie, ale dane to płaska wartość albo szum — wyszukiwarka ma je odrzucić
+        fun withData(fill: (Int) -> Int): List<MapCandidate> {
+            val img = image.copyOf()
+            var q = dataAt
+            for (i in 0 until 48) { CellFormat.Edc16Word.write(img, q, fill(i)); q += 2 }
+            return Edc16MapFinder.find(img, CellFormat.Edc16Word).filter { it.address == dataAt }
+        }
+        ck(withData { 0 }.isEmpty(), "płaskie zera nie są mapą")
+        ck(withData { 0xFFFF }.isEmpty(), "wypełnienie 0xFFFF nie jest mapą")
+        ck(withData { if (it % 2 == 0) 0x1000 else 0x9000 }.isEmpty(), "naprzemienne skoki nie są mapą")
+        ck(hit.score > 0.9, "gładka mapa ma wysoką wiarygodność: " + hit.score)
+
+        // dwie tablice nie dzielą tych samych bajtów danych: przyjęta wygrywa, nakładająca się odpada
+        val overlaps = found.filter { it.address != dataAt && it.address < dataAt + 96 && it.address + it.cellCount * 2 > dataAt }
+        ck(overlaps.isEmpty(), "propozycje nie nakładają się na dane przyjętej tablicy")
 
         // propozycja otwiera się w edytorze
         val d = hit.toDefinition()
