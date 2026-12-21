@@ -99,6 +99,9 @@ fun MapListScreen(state: AppState) {
             })
         }
 
+        item { VariantsCard(state) }
+        item { PatchCard(state) }
+
         // ---------------- skróty tuningu
         item {
             SectionCard("Tuning") {

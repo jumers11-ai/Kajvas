@@ -207,6 +207,8 @@ fun AdaptationScreen(state: AppState) {
             }
         }
 
+        PresetsCard(state, onPick = { c, v -> channelText = c.toString(); valueText = v.toString() })
+
         SectionCard("Kanał") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(

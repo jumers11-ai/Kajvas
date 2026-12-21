@@ -28,6 +28,8 @@ class SimModule(
     val faults: List<IntArray>,
     /** Kanały adaptacji i ich wartości początkowe. */
     val channels: Map<Int, Int>,
+    /** Wyjścia, które moduł przechodzi w teście elementów wykonawczych (kody VAG); pusta lista = od razu koniec. */
+    val outputTests: IntArray = IntArray(0),
 ) {
     val isEngine: Boolean get() = address == 0x01
 
@@ -83,7 +85,12 @@ object SimModules {
         val coding = if (a == 0x01) 0x0102 else (a shl 4) or 0x01
         val channels = LinkedHashMap<Int, Int>()
         for (ch in 1..12) channels[ch] = 100 * ch + a
-        return SimModule(a, name, part, comp, coding, faultsByAddress[a] ?: emptyList(), channels)
+        val tests = when (a) {
+            0x01 -> intArrayOf(0x0243, 0x04F1, 0x04F2, 0x0480)                         // N75, EGR, przekaźnik żarowy, wentylator
+            0x17 -> intArrayOf(0x0296, 0x0295, 0x0298, 0x0297, 0x031E, 0x029A)         // wskaźniki, segmenty, gong
+            else -> IntArray(0)
+        }
+        return SimModule(a, name, part, comp, coding, faultsByAddress[a] ?: emptyList(), channels, tests)
     }
 
     /**

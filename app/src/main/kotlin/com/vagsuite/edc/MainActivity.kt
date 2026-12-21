@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vagsuite.edc.ui.Edc16Screen
 import com.vagsuite.edc.ui.EcuScreen
 import com.vagsuite.edc.ui.AdaptationScreen
+import com.vagsuite.edc.ui.OutputTestScreen
 import com.vagsuite.edc.ui.ObdScreen
 import com.vagsuite.edc.ui.RamProbeScreen
 import com.vagsuite.edc.ui.FaultsScreen
@@ -219,6 +220,7 @@ private fun App(state: AppState = viewModel()) {
                 is Screen.Adaptation -> AdaptationScreen(state)
                 is Screen.Obd -> ObdScreen(state, onImportLabels = { labelsLauncher.launch(arrayOf("*/*")) })
                 is Screen.RamProbe -> RamProbeScreen(state)
+                is Screen.OutputTest -> OutputTestScreen(state)
                 is Screen.Edc16 -> Edc16Screen(state, onImportDefs = { mapDefsLauncher.launch(arrayOf("*/*")) })
                 is Screen.Tools -> ToolsScreen(state)
                 is Screen.Hex -> {
@@ -286,7 +288,7 @@ private fun BottomBar(state: AppState) {
             selected = state.screen is Screen.MapList || state.screen is Screen.MapEditor)
         NavTab(state, Screen.Live, "∿", "Na żywo", enabled = idle,
             selected = state.screen is Screen.Live || state.screen is Screen.Faults ||
-                state.screen is Screen.Adaptation || state.screen is Screen.Obd)
+                state.screen is Screen.Adaptation || state.screen is Screen.Obd || state.screen is Screen.OutputTest)
         NavTab(state, Screen.Ecu, "⇅", "Sterownik", enabled = idle,
             selected = state.screen is Screen.Ecu)
         NavTab(state, Screen.Tools, "⚙", "Narzędzia", enabled = idle,

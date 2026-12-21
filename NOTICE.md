@@ -60,3 +60,8 @@ GPL-3 wymaga oznaczenia istotnych zmian. Kod nie jest kopią: został przepisany
 innym podziałem na klasy i innym interfejsem użytkownika (Android zamiast Windows). Zachowana jest
 kolejność i treść ramek protokołu — to one muszą się zgadzać, bo rozmawiają ze sterownikiem w aucie.
 Pliki wywodzące się z któregoś ze źródeł mają to napisane w komentarzu na początku.
+
+## Testy wyjść (elementów wykonawczych)
+
+Nazwy wyjść testowych (`OutputTestNames.kt`) i przebieg bloku 04 wywodzą się z projektu kw1281test (licencja MIT),
+przetłumaczone na polski. Żadnego kodu ani danych z innych, nieopisanych tu bibliotek nie użyto.

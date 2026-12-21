@@ -191,6 +191,21 @@ rozstrzyga; sprzeczność napisu z rozmiarem jest zgłaszana, a nie uśredniana.
   512 kB (EDC15), więc plik EDC16 nie zostanie tam wysłany.
 - **Nazw map.** Bez pliku DAMOS/A2L nie ma skąd ich wziąć.
 
+## Testy wyjść, warianty map, łatka pliku, presety
+
+- **Testy wyjść** (ekran Na żywo → „Testy wyjść"): przechodzenie po elementach wykonawczych sterownika
+  (KW1281 blok 04, EDC16 przez KWP). Nazwy wyjść pochodzą z kw1281test (MIT, tłumaczone). Tylko przy wyłączonym
+  silniku; w EDC16 każde wyjście trzeba świadomie włączyć osobnym przyciskiem.
+- **Warianty zestawu map** (lista map): zapamiętanie stanu wszystkich map pod nazwą, przełączanie (jeden krok
+  cofania), porównanie z bieżącym plikiem; zapis na dysku przy pliku. To warianty PLIKU, nie przełącznik w
+  sterowniku.
+- **Łatka pliku** (lista map): opis „adres; bajty oryginału; bajty po zmianie" dostarcza użytkownik. Aplikacja
+  nie wozi własnych bajtów: odmawia, gdy plik nie ma dokładnie bajtów oryginału, zastosowanie to jeden krok
+  cofania, sumy EDC15 są poprawiane, raport ma SHA-256 przed i po. Łatkę, która zmienia kod sterownika (np.
+  przełączanie zestawów sprzęgłem i tempomatem), trzeba sprawdzić na ławie — aplikacja tego nie zastąpi.
+- **Presety adaptacji** (ekran adaptacji): nazwane zestawy „kanał + wartość" z pliku użytkownika wypełniają pola;
+  zapis idzie zwykłym testem i potwierdzeniem. Aplikacja nie zgaduje numerów kanałów.
+
 ## Sprzęt
 
 Kabel **KKL** („głupi", bez interpretera) na układzie FTDI FT232R, CH340, CP210x lub PL2303 i **przejściówka

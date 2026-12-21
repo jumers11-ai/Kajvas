@@ -32,6 +32,7 @@ sealed interface Screen {
     data object Adaptation : Screen
     data object Obd : Screen
     data object RamProbe : Screen
+    data object OutputTest : Screen
     data object Edc16 : Screen
     data object Tools : Screen
     data class Hex(val address: Int) : Screen
@@ -761,6 +762,162 @@ class AppState(app: Application) : AndroidViewModel(app) {
     }
 
     /** Ostatnio używany kod logowania; nie jest hasłem do niczego poza tym jednym sterownikiem. */
+    // ===========================================================================================================
+    // Warianty zestawu map
+    // ===========================================================================================================
+
+    private val appContext: Application = app
+    private var variantsFor: Pair<FileSession, vagsuite.session.MapVariants>? = null
+
+    /** Zmienia się po każdej zmianie wariantów, żeby ekran, który je pokazuje, się odświeżył. */
+    var variantsRevision: Int by mutableStateOf(0)
+        private set
+
+    /**
+     * Warianty otwartego pliku; null, gdy żaden plik nie jest otwarty. Są wczytywane z dysku przy pierwszym
+     * użyciu po otwarciu pliku i zapisywane po każdej zmianie.
+     */
+    val variants: vagsuite.session.MapVariants?
+        get() {
+            val s = session ?: return null
+            variantsFor?.let { if (it.first === s) return it.second }
+            val v = vagsuite.session.MapVariants(s)
+            variantsFile(v)?.let { f ->
+                try { if (f.isFile) v.loadText(f.readText(Charsets.UTF_8)) } catch (e: Exception) {
+                    logLine("Nie wczytałem zapisanych wariantów: ${e.message}", error = true)
+                }
+            }
+            variantsFor = s to v
+            return v
+        }
+
+    /** Plik z wariantami: nazwa pliku i skrót jego bajtów, więc dwa różne pliki o tej samej nazwie się nie mieszają. */
+    private fun variantsFile(v: vagsuite.session.MapVariants): java.io.File? {
+        val s = session ?: return null
+        val safe = s.name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60)
+        val dir = java.io.File(appContext.filesDir, "variants")
+        return java.io.File(dir, safe + "." + v.origin.take(12) + ".txt")
+    }
+
+    private fun saveVariants() {
+        val v = variants ?: return
+        val f = variantsFile(v) ?: return
+        try {
+            f.parentFile?.mkdirs()
+            f.writeText(v.toText(), Charsets.UTF_8)
+        } catch (e: Exception) {
+            logLine("Nie zapisałem wariantów: ${e.message}", error = true)
+        }
+        variantsRevision++
+    }
+
+    fun captureVariant(name: String): String {
+        val v = variants ?: return "Najpierw otwórz wsad."
+        val bytes = try { v.capture(name) } catch (e: IllegalArgumentException) { return e.message ?: "Zła nazwa." }
+        if (bytes == 0) return "Edytor nie zna w tym pliku żadnej mapy — nie ma czego zapamiętać."
+        saveVariants()
+        return "Zapamiętano wariant „${name.trim()}” ($bytes B)."
+    }
+
+    fun applyVariant(name: String): String {
+        val v = variants ?: return "Najpierw otwórz wsad."
+        val changed = v.apply(name)
+        variantsRevision++
+        revision++
+        return if (changed == 0) "Plik już jest w stanie „$name”." else "Zastosowano wariant „$name” ($changed B zmienione). Cofnij, by wrócić."
+    }
+
+    fun deleteVariant(name: String) {
+        variants?.remove(name)
+        saveVariants()
+    }
+
+    // ===========================================================================================================
+    // Presety adaptacji
+    // ===========================================================================================================
+
+    private val presetsFile = java.io.File(app.filesDir, "adaptation-presets.txt")
+
+    var presets: List<vagsuite.kline.AdaptationPresets.Preset> by mutableStateOf(
+        try { if (presetsFile.isFile) vagsuite.kline.AdaptationPresets.parse(presetsFile.readText(Charsets.UTF_8)).presets else emptyList() }
+        catch (e: Exception) { emptyList() }
+    )
+        private set
+
+    var presetsMessage: String by mutableStateOf("")
+        private set
+
+    fun importPresets(text: String, fileName: String) {
+        val r = vagsuite.kline.AdaptationPresets.parse(text)
+        if (r.presets.isEmpty()) {
+            presetsMessage = "W pliku $fileName nie ma poprawnego presetu." + (r.problems.firstOrNull()?.let { " $it" } ?: "")
+            return
+        }
+        try { presetsFile.writeText(text, Charsets.UTF_8) } catch (e: Exception) { logLine("Nie zapisałem presetów: ${e.message}", error = true) }
+        presets = r.presets
+        presetsMessage = "Wczytano ${r.presets.size} presetów z pliku $fileName" +
+            (if (r.problems.isNotEmpty()) ", pominięto ${r.problems.size} błędnych wierszy." else ".")
+    }
+
+    // ===========================================================================================================
+    // Łatka pliku opisana przez użytkownika (np. dodatek wielu zestawów map)
+    // ===========================================================================================================
+
+    var patch: vagsuite.session.ImagePatch? by mutableStateOf(null)
+        private set
+
+    /** Komunikat o łatce: stan pliku względem niej albo wynik ostatniej operacji. */
+    var patchMessage: String by mutableStateOf("")
+        private set
+
+    fun loadPatch(text: String, fileName: String) {
+        try {
+            patch = vagsuite.session.ImagePatch.parse(text)
+            patchMessage = "Wczytano łatkę z pliku $fileName."
+        } catch (e: IllegalArgumentException) {
+            patch = null
+            patchMessage = "Opis łatki jest błędny: ${e.message}"
+        }
+    }
+
+    fun patchState(): vagsuite.session.ImagePatch.Report? {
+        val s = session ?: return null
+        revision                                   // odczyt klucza odświeżania
+        return patch?.check(s.image)
+    }
+
+    fun applyPatch() {
+        val s = session ?: return
+        val p = patch ?: return
+        patchMessage = try {
+            val r = p.apply(s)
+            reparseAfterEdit(s)
+            "Łatka zastosowana (${r.changedBytes} B). SHA-256 przed: ${r.sha256Before.take(16)}…, po: ${r.sha256After.take(16)}…" +
+                (if (r.checksumsFixed) ". Sumy kontrolne poprawione." else ". Uwaga: dla tego typu pliku sum kontrolnych nie poprawiam — zrób to osobnym narzędziem.") +
+                " Cofnij, by wrócić."
+        } catch (e: IllegalStateException) {
+            "Nie zastosowano: ${e.message}"
+        }
+    }
+
+    fun revertPatch() {
+        val s = session ?: return
+        val p = patch ?: return
+        patchMessage = try {
+            val r = p.revert(s)
+            reparseAfterEdit(s)
+            "Łatka zdjęta (${r.changedBytes} B)."
+        } catch (e: IllegalStateException) {
+            "Nie zdjęto: ${e.message}"
+        }
+    }
+
+    private fun reparseAfterEdit(s: FileSession) {
+        s.reparse()
+        revision = s.revision
+        variantsRevision++
+    }
+
     // ===========================================================================================================
     // Tryb symulacji
     // ===========================================================================================================

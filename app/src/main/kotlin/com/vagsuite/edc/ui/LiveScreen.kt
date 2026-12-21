@@ -294,6 +294,9 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                 OutlinedButton(onClick = { state.goRoot(Screen.Adaptation) }) {
                     Text("Adaptacje", style = MaterialTheme.typography.labelLarge)
                 }
+                OutlinedButton(onClick = { state.goRoot(Screen.OutputTest) }) {
+                    Text("Testy wyjść", style = MaterialTheme.typography.labelLarge)
+                }
                 OutlinedButton(onClick = { state.goRoot(Screen.Obd) }) {
                     Text("OBD-II", style = MaterialTheme.typography.labelLarge)
                 }

@@ -702,6 +702,22 @@ class Kw1281Session(private val link: KLineLink) : IKLineSession {
         channel,
     )
 
+    /**
+     * Test elementów wykonawczych (blok 04, odpowiedź F5). Każde wywołanie włącza KOLEJNE wyjście sterownika i
+     * zwraca jego kod (numer VAG zapisany szesnastkowo); po ostatnim wraca kod końca listy
+     * ([OutputTestNames.EndCode]). Zwraca null, gdy sterownik odmówił — nie ma testu albo trzeba się zalogować.
+     */
+    fun ActuatorTest(): Int? {
+        SendBlock(0x04, 0x00)
+        val blk = ReceiveBlock()
+        if (blk.Title == 0x0A) return null
+        if (blk.Title != 0xF5)
+            throw KLineException("nieoczekiwany blok " + hex2(blk.Title) + " w teście wyjść [" + KLineLink.Hex(blk.Data) + "]")
+        val d = blk.Data
+        if (d.size < 2) throw KLineException("za krótka odpowiedź testu wyjść [" + KLineLink.Hex(d) + "]")
+        return (d.u8(0) shl 8) or d.u8(1)
+    }
+
     private fun Adapt(title: Int, data: IntArray, channel: Int): Adaptation? {
         SendBlock(title, *data)
         val blk = ReceiveBlock()

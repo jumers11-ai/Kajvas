@@ -38,6 +38,13 @@ class SimulatedKw1281Ecu : SerialTransport {
     @Volatile var Address = 0x01              // the address this ECU answers on (01 = engine)
     @Volatile var AnyAddress = false          // tryb symulacji w aplikacji: odpowiada na KAŻDY adres, bierze go z wybudzenia
     @Volatile var Animate = false             // wartości pomiarowe się zmieniają, jak na pracującym sterowniku
+    /** Kody wyjść, które sterownik przechodzi w teście elementów wykonawczych (po nich kod końca listy). */
+    @Volatile var OutputIds: IntArray = intArrayOf(0x0296, 0x0295, 0x0298)
+    @Volatile var OutIndex = 0
+    @Volatile var OutEntered = false
+    @Volatile var OutActivated = false
+    /** Wyjścia faktycznie włączone przez tester, w kolejności — do sprawdzenia w testach. */
+    val OutputActivations: MutableList<Int> = java.util.Collections.synchronizedList(ArrayList())
     @Volatile var Module: SimModule? = null   // profil modułu wybranego adresem (tylko przy AnyAddress)
     private var simFaults: MutableList<IntArray>? = null   // [kod, status, trwały?]; null = stałe błędy z testów
     @Volatile var ExpectedKw1281Baud = 9600
@@ -203,6 +210,7 @@ class SimulatedKw1281Ecu : SerialTransport {
         Module = state.module
         Channels = state.channels
         simFaults = state.faults
+        OutputIds = state.module.outputTests
         LongIdent9B = true
         LoginNeededToSave = false
         SecurityNeededToSave = false
@@ -386,6 +394,13 @@ class SimulatedKw1281Ecu : SerialTransport {
         when (title) {
             0x00 -> { queue.clear(); queue.addAll(identBlocks()); sendQueued() }
             0x09 -> if (queue.isNotEmpty()) sendQueued() else sendBlock(0x09, ByteArray(0))
+            // Test elementów wykonawczych: każde 04 00 włącza następne wyjście i odsyła jego kod; po ostatnim
+            // przychodzi kod końca listy. Kolejne wywołanie po końcu nadal zwraca koniec.
+            0x04 -> {
+                val code = if (OutIndex < OutputIds.size) OutputIds[OutIndex] else OutputTestNames.EndCode
+                if (OutIndex < OutputIds.size) { OutputActivations.add(code); OutIndex++ }
+                sendBlock(0xF5, byteArrayOf((code shr 8).toByte(), code.toByte()))
+            }
             0x29 -> {
                 val g = data[0].toInt() and 0xFF
                 val t = GroupTriplets(g)
@@ -673,7 +688,23 @@ class SimulatedKw1281Ecu : SerialTransport {
             }
             // startRoutineByLocalIdentifier: rodzina adaptacji EDC16 (B8 wejście, B9 wybór/wartość, BA odczyt,
             // BB zapis). Podselektor „01 03" jest wymagany — bez niego prawdziwy sterownik odmawia.
-            0x31 -> when (d[1]) {
+            0x31 -> if (d.size >= 4 && (d[1] == 0xB8 || d[1] == 0xB9 || d[1] == 0xBA) && d[2] == 0x01 && d[3] == 0x02) {
+                // Test wyjść: B8 wejście, BA stan bieżącego wyjścia, B9 raz włącza je, drugi raz przechodzi dalej.
+                when (d[1]) {
+                    0xB8 -> { OutEntered = true; OutIndex = 0; OutActivated = false; kwpSend(0x71, 0xB8) }
+                    0xBA -> if (!OutEntered) kwpSend(0x7F, 0x31, 0x22) else {
+                        val code = if (OutIndex < OutputIds.size) OutputIds[OutIndex] else OutputTestNames.EndCode
+                        kwpSend(0x71, 0xBA, 0x01, 0x02, 0x03, 0x03, (code shr 8) and 0xFF, code and 0xFF)
+                    }
+                    else -> if (!OutEntered) kwpSend(0x7F, 0x31, 0x22) else {
+                        if (!OutActivated) {
+                            OutActivated = true
+                            if (OutIndex < OutputIds.size) OutputActivations.add(OutputIds[OutIndex])
+                        } else { OutActivated = false; OutIndex++ }
+                        kwpSend(0x71, 0xB9)
+                    }
+                }
+            } else when (d[1]) {
                 0xB8 -> { AdaptEntered = true; kwpSend(0x71, 0xB8) }
                 0xB9 -> {
                     if (!AdaptEntered) kwpSend(0x7F, 0x31, 0x22)
@@ -724,7 +755,7 @@ class SimulatedKw1281Ecu : SerialTransport {
                 }
                 else -> kwpSend(0x7F, 0x31, 0x12)
             }
-            0x32 -> { AdaptEntered = false; AdaptChannel = -1; AdaptPending = null; kwpSend(0x72, d[1]) }
+            0x32 -> { AdaptEntered = false; OutEntered = false; AdaptChannel = -1; AdaptPending = null; kwpSend(0x72, d[1]) }
             // readDiagnosticTroubleCodesByStatus: 58 <count> then one 3-byte record per code, padded with zeros
             0x18 -> {
                 KwpFaultsRead++
