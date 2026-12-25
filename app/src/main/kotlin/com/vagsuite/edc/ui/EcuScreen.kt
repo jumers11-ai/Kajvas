@@ -23,12 +23,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -559,12 +557,11 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         FlashStatus.Normal -> MaterialTheme.colorScheme.onSurface
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
 
         ScreenHeader(
             "Sterownik silnika",
-            "Odczyt i zapis wsadu przez kabel KKL: EDC15 i Bosch ME7 — zawsze sterownik 01, niezależnie od " +
-                "wyboru sterownika do diagnostyki",
+            "Odczyt i zapis wsadu EDC15 i ME7 — zawsze pod adresem 01",
         ) {
             // Stan zadania jednym rzutem oka, także gdy treść jest przewinięta poza pasek postępu.
             StatusPill(ecuStateLabel(j.running, j.isWrite, j.statusKind), statusColor)
@@ -602,7 +599,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            OutlinedButton(
+            SoftButton(
                 enabled = !busy,
                 onClick = { refreshTick += 1 },
                 modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
@@ -733,7 +730,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                 Modifier.fillMaxWidth().padding(top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
+                PrimaryButton(
                     enabled = !busy && devices.isNotEmpty(),
                     onClick = { startRead() },
                     modifier = Modifier.heightIn(min = 40.dp),
@@ -744,7 +741,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     "Zapisz do sterownika…",
                     enabled = !busy && devices.isNotEmpty(),
                 ) { confirmWrite() }
-                OutlinedButton(
+                SoftButton(
                     enabled = j.running,
                     onClick = {
                         if (j.isWrite) {
@@ -821,12 +818,12 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(
+                    PrimaryButton(
                         enabled = !busy,
                         onClick = { onSaveDump(bytes, j.dumpName) },
                         modifier = Modifier.heightIn(min = 40.dp),
                     ) { Text("Zapisz jako…", style = MaterialTheme.typography.labelLarge) }
-                    OutlinedButton(
+                    SoftButton(
                         enabled = !busy,
                         onClick = { state.adoptImage(bytes.copyOf(), j.dumpName) },
                         modifier = Modifier.heightIn(min = 40.dp),
@@ -849,12 +846,12 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(
+                    PrimaryButton(
                         enabled = !busy,
                         onClick = { onSaveDump(bytes, suggestEcuCorrectedName()) },
                         modifier = Modifier.heightIn(min = 40.dp),
                     ) { Text("Zapisz jako…", style = MaterialTheme.typography.labelLarge) }
-                    OutlinedButton(
+                    SoftButton(
                         enabled = !busy,
                         onClick = { state.adoptImage(bytes.copyOf(), suggestEcuCorrectedName()) },
                         modifier = Modifier.heightIn(min = 40.dp),
@@ -876,7 +873,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(
+                        PrimaryButton(
                             onClick = { j.ignitionStep = 2 },
                             modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
                         ) { Text("Zapłon jest WYŁĄCZONY", style = MaterialTheme.typography.labelLarge) }
@@ -900,7 +897,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(
+                        PrimaryButton(
                             onClick = { j.ignitionStep = 0 },
                             modifier = Modifier.padding(top = 10.dp).heightIn(min = 40.dp),
                         ) { Text("Zapłon jest WŁĄCZONY", style = MaterialTheme.typography.labelLarge) }
@@ -929,7 +926,7 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
                     .height(1.dp)
                     .background(MaterialTheme.colorScheme.outline),
             )
-            OutlinedButton(
+            SoftButton(
                 onClick = { state.clearLog() },
                 modifier = Modifier.padding(top = 8.dp).heightIn(min = 40.dp),
             ) { Text("Wyczyść", style = MaterialTheme.typography.labelLarge) }
@@ -1000,7 +997,7 @@ private fun EcuChoice(label: String, options: List<String>, selected: Int, enabl
             modifier = Modifier.width(110.dp),
         )
         Box {
-            OutlinedButton(
+            SoftButton(
                 enabled = enabled,
                 onClick = { open = true },
                 modifier = Modifier.heightIn(min = 40.dp),

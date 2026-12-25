@@ -19,13 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -241,17 +241,16 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(3.dp).height(22.dp).background(MaterialTheme.colorScheme.primary))
                 Text(
                     symbol.Varname,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(start = 10.dp).weight(1f),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
                 )
                 if (table.isModified) StatusPill("Zmieniona", WarnAmber)
+                SoftButton(onClick = { state.back() }, modifier = Modifier.padding(start = 8.dp)) { OpLabel("Wstecz") }
             }
             Text(
                 "0x%X   %d x %d   %s".format(
@@ -259,7 +258,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                     if (symbol.CodeBlock != 0) "blok ${symbol.CodeBlock}" else "",
                 ) + (if (table.zAxisName.isNotBlank()) "   ${table.zAxisName}" else ""),
                 style = TechStyle,
-                modifier = Modifier.padding(start = 13.dp, top = 2.dp),
+                modifier = Modifier.padding(top = 2.dp),
             )
             if (logFrames.isNotEmpty()) {
                 val f = logFrames.first()
@@ -274,7 +273,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                         (f.label?.let { "   $it" } ?: ""),
                     style = TechStyle,
                     color = if (xc == null || yc == null) WarnAmber else Live,
-                    modifier = Modifier.padding(start = 13.dp, top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
             val lp = livePoint
@@ -287,12 +286,10 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                     ),
                     style = TechStyle,
                     color = Live,
-                    modifier = Modifier.padding(start = 13.dp, top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
-        EditorHairline()
-
         // ---------------- siatka
         Box(Modifier.weight(1f).fillMaxWidth()) {
             MapGrid(
@@ -311,18 +308,17 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             )
         }
 
-        EditorHairline()
-
         // ---------------- pasek operacji
         Column(
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text(
                 if (selection.isEmpty)
-                    "Dotknij komórki; przytrzymaj i przeciągnij, żeby zaznaczyć blok (zwykłe przeciągnięcie przewija)."
+                    "Dotknij komórki albo przytrzymaj i przeciągnij blok."
                 else "Zaznaczono " + plKomorek(selection.size) +
                     "  (w${selection.minRow}–${selection.maxRow}, k${selection.minCol}–${selection.maxCol})",
                 style = MaterialTheme.typography.bodySmall,
@@ -331,15 +327,15 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             // Etykiety operacji są celowo krótkie, żeby cały pasek mieścił się w jednym–dwóch wierszach na 360 dp.
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val on = !selection.isEmpty
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Add }) { OpLabel("+ / −") }
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Percent }) { OpLabel("× %") }
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Set }) { OpLabel("Ustaw") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, 1.0)) }) { OpLabel("+1") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, -1.0)) }) { OpLabel("−1") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothLinear(selection)) }) { OpLabel("Wygładź") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothProportional(selection)) }) { OpLabel("Wygładź %") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setZero(it, selection) }) }) { OpLabel("0") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setMaximum(it, selection) }) }) { OpLabel("max") }
+                SoftButton(enabled = on, onClick = { dialog = EditDialog.Add }) { OpLabel("+ / −") }
+                SoftButton(enabled = on, onClick = { dialog = EditDialog.Percent }) { OpLabel("× %") }
+                SoftButton(enabled = on, onClick = { dialog = EditDialog.Set }) { OpLabel("Ustaw") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, 1.0)) }) { OpLabel("+1") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, -1.0)) }) { OpLabel("−1") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.smoothLinear(selection)) }) { OpLabel("Wygładź") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.smoothProportional(selection)) }) { OpLabel("Wygładź %") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setZero(it, selection) }) }) { OpLabel("0") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setMaximum(it, selection) }) }) { OpLabel("max") }
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (vt in listOf(ViewType.Easy, ViewType.Decimal, ViewType.Hexadecimal)) {
@@ -362,24 +358,24 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 AssistChip(onClick = { if (edit.undo()) opsVersion++ }, label = { ChipLabel("cofnij") })
                 AssistChip(onClick = { if (edit.redo()) opsVersion++ }, label = { ChipLabel("ponów") })
                 AssistChip(onClick = { edit.revertAll(); opsVersion++ }, label = { ChipLabel("przywróć") })
+                AssistChip(
+                    onClick = { state.go(com.vagsuite.edc.Screen.Hex(table.address)) },
+                    label = { ChipLabel("bajty") },
+                )
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
+            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
                 // Jedno dotknięcie: połącz ze sterownikiem i pokaż bieżące wartości na tej mapie.
                 if (trace.isAvailable) {
                     if (LiveBus.running) {
-                        OutlinedButton(onClick = { traceNow() }) { OpLabel("Zatrzymaj ślad") }
+                        SoftButton(onClick = { traceNow() }) { OpLabel("Zatrzymaj ślad") }
                     } else {
-                        Button(
+                        PrimaryButton(
                             onClick = { traceNow() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Live, contentColor = Color(0xFF00242E)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Live, contentColor = MaterialTheme.colorScheme.onSecondary),
                         ) { OpLabel("Śledź teraz") }
                     }
                 }
-                OutlinedButton(onClick = { state.back() }) { OpLabel("Wstecz") }
-                OutlinedButton(onClick = {
-                    state.go(com.vagsuite.edc.Screen.Hex(table.address))
-                }) { OpLabel("Hex tutaj") }
             }
         }
     }
@@ -424,12 +420,6 @@ private fun OpLabel(text: String) {
 @Composable
 private fun ChipLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium)
-}
-
-/** Włosowa linia nad i pod siatką — tylko tam, gdzie naprawdę rozdziela treść. */
-@Composable
-private fun EditorHairline() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
 }
 
 /** Nazwa widoku wartości: „łatwy" to skalowana wartość fizyczna, dec/hex to surowy bajt. */
@@ -521,11 +511,11 @@ private fun MapGrid(
     val selected = remember(selection, version) { selection.cells.map { it.row to it.col }.toHashSet() }
     val trail = remember(trailCells) { trailCells.toHashSet() }
 
-    val headerBg = MaterialTheme.colorScheme.surfaceVariant
+    val headerBg = MaterialTheme.colorScheme.background
     val headerFg = MaterialTheme.colorScheme.onSurfaceVariant
-    val liveHeaderBg = Amber.copy(alpha = 0.22f)
+    val liveHeaderBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val emptyCellBg = MaterialTheme.colorScheme.surface
-    val gridLine = MaterialTheme.colorScheme.outline
+    val cellShape = RoundedCornerShape(6.dp)
 
     Column(Modifier.fillMaxSize()) {
         // nagłówki kolumn (oś X podglądu) — nazwa osi z parsera, liczby monospace
@@ -623,17 +613,18 @@ private fun MapGrid(
                                 Box(
                                     Modifier
                                         .size(cellW, cellH)
-                                        .background(base)
+                                        .padding(1.dp)
+                                        .background(base, cellShape)
                                         // Komórka, do której dotarł nagrany log, jest podbarwiona cyjanem, żeby
                                         // obszar faktycznie używany przez silnik było widać na pierwszy rzut oka.
-                                        .then(if (onLogPath) Modifier.background(Live.copy(alpha = 0.20f)) else Modifier)
+                                        .then(if (onLogPath) Modifier.background(Live.copy(alpha = 0.20f), cellShape) else Modifier)
                                         .then(
                                             when {
-                                                isTrace -> Modifier.border(2.dp, Color.White)
-                                                isLogCursor -> Modifier.border(2.dp, Live)
-                                                isSel -> Modifier.border(2.dp, SelectionBlue)
-                                                inTrail -> Modifier.border(1.dp, Color.White.copy(alpha = 0.53f))
-                                                else -> Modifier.border(1.dp, gridLine.copy(alpha = 0.35f))
+                                                isTrace -> Modifier.border(2.5.dp, Color.White, cellShape)
+                                                isLogCursor -> Modifier.border(2.5.dp, Live, cellShape)
+                                                isSel -> Modifier.border(2.5.dp, SelectionBlue, cellShape)
+                                                inTrail -> Modifier.border(1.dp, Color.White.copy(alpha = 0.53f), cellShape)
+                                                else -> Modifier
                                             },
                                         ),
                                     contentAlignment = Alignment.Center,
@@ -642,7 +633,9 @@ private fun MapGrid(
                                         Text(
                                             table.cellText(r, c, viewType) ?: "",
                                             style = CellNumberStyle,
-                                            color = Color.White,
+                                            // Na żółtych i zielonych komórkach biała cyfra ginęła.
+                                            color = if (0.30f * base.red + 0.59f * base.green + 0.11f * base.blue > 0.52f)
+                                                Color(0xFF10151A) else Color.White,
                                             textAlign = TextAlign.Center,
                                         )
                                     }

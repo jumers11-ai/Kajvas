@@ -1,49 +1,62 @@
 package com.vagsuite.edc.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /*
  * Wspólne elementy interfejsu. Wszystkie ekrany budują się wyłącznie z nich, żeby aplikacja wyglądała jak jedno
  * urządzenie, a nie jak zbiór osobnych okien.
  */
 
-/** Zaokrąglenie paneli: wyraźne, ale nie „bąbelkowe" — to ma wyglądać jak płyta przyrządu. */
-private val PanelShape = RoundedCornerShape(10.dp)
+private val PanelShape = RoundedCornerShape(22.dp)
+private val ButtonShape = RoundedCornerShape(14.dp)
 
 /**
  * Panel z nagłówkiem — podstawowy blok każdego ekranu.
  *
- * Nagłówek ma własne, jaśniejsze tło i cienką bursztynową krechę z lewej, dzięki czemu przy przewijaniu
- * od razu widać, gdzie zaczyna się kolejna sekcja, nawet w słońcu.
+ * Zwykły panel nie ma ramki ani paska: oddziela go od tła jasność i odstęp. Panel z akcentem ostrzeżenia lub
+ * błędu jest za to cały podbarwiony, żeby nie dało się go przewinąć jak kolejnej sekcji.
  */
 @Composable
 fun SectionCard(
@@ -53,35 +66,30 @@ fun SectionCard(
     trailing: @Composable (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val surface = MaterialTheme.colorScheme.surface
+    val alert = accent == FailRed || accent == WarnAmber
+    val plain = accent == MaterialTheme.colorScheme.primary || accent == MaterialTheme.colorScheme.outline
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .clip(PanelShape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, PanelShape),
+            .background(if (alert) lerp(surface, accent, 0.13f) else surface)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(start = 0.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height(30.dp)
-                    .background(accent),
-            )
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!plain) {
+                Box(Modifier.padding(end = 9.dp).size(8.dp).clip(CircleShape).background(accent))
+            }
             Text(
-                title.uppercase(),
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(start = 10.dp, top = 7.dp, bottom = 7.dp).weight(1f),
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (alert) accent else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
             if (trailing != null) trailing()
         }
-        Column(Modifier.padding(12.dp)) { content() }
+        content()
     }
 }
 
@@ -89,15 +97,43 @@ fun SectionCard(
 @Composable
 fun KeyValue(label: String, value: String, mono: Boolean = true, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.fillMaxWidth().padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (mono) {
-            Text(value, style = NumberStyle, color = valueColor)
-        } else {
-            Text(value, style = MaterialTheme.typography.bodyMedium, color = valueColor)
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        Text(value, style = if (mono) NumberStyle else MaterialTheme.typography.bodyMedium, color = valueColor)
+    }
+}
+
+/**
+ * Objaśnienie drugiego planu: dwa wiersze, reszta po dotknięciu. Tylko do tekstów, które tłumaczą — ostrzeżenia
+ * i skutki działań mają być widoczne w całości, więc idą zwykłym [Text].
+ */
+@Composable
+fun Hint(text: String, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    var cut by remember { mutableStateOf(false) }
+    Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = cut || open) { open = !open }) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (open) Int.MAX_VALUE else 2,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!open) cut = it.hasVisualOverflow },
+        )
+        if (cut || open) {
+            Text(
+                if (open) "Zwiń" else "Czytaj dalej",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
     }
 }
@@ -112,62 +148,201 @@ fun Readout(name: String, value: String, unit: String, color: Color = Live, modi
             if (unit.isNotBlank()) {
                 Text(
                     " $unit",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 2.dp),
+                    modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
         }
     }
 }
 
-/** Kolorowa plakietka stanu: „POŁĄCZONO", „SUMY OK", „ODCZYT". */
+/**
+ * Wskaźnik łukowy jednego kanału. [min] i [max] to zakres widziany od startu odczytu, a nie zakres fabryczny —
+ * aplikacja zakresu fabrycznego nie zna, więc podpisuje oba końce łuku liczbami.
+ */
 @Composable
-fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
-    Box(
+fun GaugeTile(
+    name: String,
+    value: String,
+    unit: String,
+    fraction: Float,
+    min: String,
+    max: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val shown by animateFloatAsState(fraction.coerceIn(0f, 1f), label = "wskaźnik")
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Column(
         modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = color)
+        Box(Modifier.size(126.dp, 104.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = 9.dp.toPx()
+                val d = size.width - w
+                val at = Offset(w / 2f, w / 2f)
+                val arc = Size(d, d)
+                val pen = Stroke(width = w, cap = StrokeCap.Round)
+                drawArc(track, 150f, 240f, false, at, arc, style = pen)
+                if (shown > 0.004f) drawArc(color, 150f, 240f * shown, false, at, arc, style = pen)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 14.dp)) {
+                Text(value, style = ReadoutStyle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(min, style = TechStyle)
+            Text(max, style = TechStyle)
+        }
+        Text(
+            name,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
-/** Lampka stanu: wypełniona, gdy aktywna; pusta obwódka, gdy nie. */
+/** Kafelek z liczbą i podpisem — trzy najważniejsze fakty o otwartym pliku. */
+@Composable
+fun StatTile(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        Text(value, style = ReadoutStyle, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+/** Kafelek przejścia do innego ekranu: ikona i nazwa. */
+@Composable
+fun NavTile(icon: AppIcon, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 13.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AppIconView(icon, MaterialTheme.colorScheme.primary)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 7.dp),
+        )
+    }
+}
+
+/** Kolorowa plakietka stanu: „Połączono", „Sumy OK", „Odczyt". */
+@Composable
+fun StatusPill(text: String, color: Color, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.15f))
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+        Text(
+            text.replaceFirstChar { it.uppercase() },
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            modifier = Modifier.padding(start = 7.dp),
+        )
+    }
+}
+
+/** Lampka stanu: wypełniona z poświatą, gdy aktywna; pusta obwódka, gdy nie. */
 @Composable
 fun StatusLamp(on: Boolean, color: Color = OkGreen, modifier: Modifier = Modifier) {
     Box(
-        modifier
-            .size(10.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(if (on) color else Color.Transparent)
-            .border(1.dp, if (on) color else MaterialTheme.colorScheme.outline, RoundedCornerShape(5.dp)),
-    )
+        modifier.size(16.dp).clip(CircleShape).background(if (on) color.copy(alpha = 0.25f) else Color.Transparent),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(if (on) color else Color.Transparent)
+                .border(1.5.dp, if (on) color else MaterialTheme.colorScheme.outline, CircleShape),
+        )
+    }
 }
 
-/** Pasek postępu w stylu przyrządu: prostokątny, z wyraźną krawędzią. */
+/** Pasek postępu. */
 @Composable
 fun ProgressBar(percent: Int, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
-    val p = percent.coerceIn(0, 100)
+    val p by animateFloatAsState(percent.coerceIn(0, 100) / 100f, label = "postęp")
     Box(
         modifier
             .fillMaxWidth()
-            .height(8.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp)),
+            .height(10.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        if (p > 0) {
-            Box(
-                Modifier
-                    .fillMaxWidth(p / 100f)
-                    .height(8.dp)
-                    .background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.75f), color))),
-            )
+        if (p > 0f) {
+            Box(Modifier.fillMaxWidth(p).height(10.dp).clip(CircleShape).background(color))
         }
     }
+}
+
+/** Główna akcja ekranu lub karty: pełny kolor wiodący. */
+@Composable
+fun PrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+    content: @Composable RowScope.() -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = ButtonShape,
+        colors = colors,
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
+        content = content,
+    )
+}
+
+/** Akcja drugorzędna: spokojna płytka bez ramki. */
+@Composable
+fun SoftButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = ButtonShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = scheme.surfaceVariant,
+            contentColor = scheme.onSurface,
+            disabledContainerColor = scheme.surfaceVariant.copy(alpha = 0.45f),
+            disabledContentColor = scheme.onSurface.copy(alpha = 0.35f),
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+        content = content,
+    )
 }
 
 /** Przycisk akcji groźnej (zapis do sterownika, usunięcie) — czerwony, żeby nie dało się go pomylić. */
@@ -176,10 +351,12 @@ fun DangerButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         enabled = enabled,
+        shape = ButtonShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = FailRed,
-            contentColor = Color(0xFF2A0000),
+            contentColor = if (isDark()) Color(0xFF2A0000) else Color.White,
         ),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
@@ -187,13 +364,18 @@ fun DangerButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 @Composable
 fun ScreenHeader(title: String, subtitle: String? = null, trailing: @Composable (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
         if (trailing != null) trailing()
@@ -213,7 +395,7 @@ fun EmptyState(text: String, actionLabel: String? = null, onAction: (() -> Unit)
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (actionLabel != null && onAction != null) {
-            Button(onClick = onAction, modifier = Modifier.padding(top = 12.dp)) {
+            PrimaryButton(onClick = onAction, modifier = Modifier.padding(top = 12.dp)) {
                 Text(actionLabel, style = MaterialTheme.typography.labelLarge)
             }
         }

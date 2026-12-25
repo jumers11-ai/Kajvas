@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -83,7 +82,7 @@ fun ModulePickerDialog(
                         textStyle = NumberStyle,
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedButton(
+                    SoftButton(
                         enabled = typedAddress != null,
                         onClick = { typedAddress?.let { onPick(it) } },
                     ) { Text("Użyj", style = MaterialTheme.typography.labelLarge) }
@@ -109,7 +108,7 @@ fun ModulePickerDialog(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                                 .clickable { onPick(m.address) }
                                 .padding(vertical = 2.dp),
@@ -137,11 +136,9 @@ fun ModulePickerDialog(
                         }
                     }
                 }
-                Text(
+                Hint(
                     "Nie każde auto ma każdy z tych sterowników. Pod adresem, którego w aucie nie ma, nikt nie " +
                         "odpowie — i dokładnie to aplikacja wtedy pokaże, zamiast udawać, że sterownik istnieje.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -175,17 +172,15 @@ fun ModuleCard(state: AppState) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(moduleLabelPl(state.moduleAddress), style = MaterialTheme.typography.titleMedium)
-                Text(
+                Hint(
                     if (state.isEngineModule)
                         "Pełne nazwy kanałów, grupa szybka, mapy i wsad."
                     else
                         "Bloki pomiarowe i pamięć błędów. Nazw kanałów nie ma — plik etykiet w aplikacji " +
                             "opisuje wyłącznie silnik.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedButton(enabled = !running, onClick = { pickerOpen = true }) {
+            SoftButton(enabled = !running, onClick = { pickerOpen = true }) {
                 Text("Zmień…", style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -258,7 +253,7 @@ fun ModuleCard(state: AppState) {
                 color = WarnAmber,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            OutlinedButton(
+            SoftButton(
                 onClick = { if (adaptRunning) AdaptationRunner.stop(state) else LiveSession.stop(state) },
                 modifier = Modifier.padding(top = 6.dp),
             ) {

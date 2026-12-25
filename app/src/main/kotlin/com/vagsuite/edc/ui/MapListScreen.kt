@@ -21,6 +21,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -217,7 +220,9 @@ fun MapListScreen(state: AppState) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
                             .clickable {
                                 expanded = if (isOpen) {
                                     // zwijanie: zapamiętaj jawnie bieżący stan każdej pozostałej kategorii
@@ -227,17 +232,23 @@ fun MapListScreen(state: AppState) {
                                     expanded + group.category
                                 }
                             }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        AppIconView(
+                            AppIcon.Chevron,
+                            MaterialTheme.colorScheme.primary,
+                            Modifier.rotate(if (isOpen) 90f else 0f),
+                            size = 18.dp,
+                        )
                         Text(
-                            (if (isOpen) "▾ " else "▸ ") + group.category,
+                            group.category,
                             style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f).padding(start = 10.dp),
                         )
                         Text("${group.count}", style = NumberStyle, color = Muted)
                     }
-                    MapListHairline()
                 }
                 if (isOpen) {
                     for (sub in group.subgroups) {
@@ -270,47 +281,46 @@ fun MapListScreen(state: AppState) {
     }
 }
 
-/** Włosowa linia rozdzielająca wiersze — lżejsza od Dividera, zgodna z paletą paneli. */
-@Composable
-private fun MapListHairline() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
-}
-
-/** Jedna mapa na liście: nazwa (z parsera, po angielsku), wymiary, adres i blok kodu. */
+/** Jedna mapa na liście: nazwa (z parsera, po angielsku), adres i blok kodu, a po prawej wymiary. */
 @Composable
 private fun MapRow(sh: SymbolHelper, onClick: () -> Unit) {
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(start = 22.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            .padding(horizontal = 18.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(2.dp).height(14.dp).background(MaterialTheme.colorScheme.outline))
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(sh.Varname, style = MaterialTheme.typography.titleSmall)
             Text(
-                sh.Varname,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(start = 8.dp),
+                buildString {
+                    append("0x")
+                    append(java.lang.Long.toHexString(sh.Flash_start_address).uppercase())
+                    append("  ")
+                    append(sh.Length)
+                    append(" B")
+                    if (sh.CodeBlock != 0) {
+                        append("  blok ")
+                        append(sh.CodeBlock)
+                    }
+                },
+                style = TechStyle,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
         Text(
-            buildString {
-                append(dimensionText(sh))
-                append("   0x")
-                append(java.lang.Long.toHexString(sh.Flash_start_address).uppercase())
-                append("   ")
-                append(sh.Length)
-                append(" B")
-                if (sh.CodeBlock != 0) {
-                    append("   blok ")
-                    append(sh.CodeBlock)
-                }
-            },
-            style = TechStyle,
-            modifier = Modifier.padding(start = 10.dp, top = 2.dp),
+            dimensionText(sh),
+            style = NumberStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
         )
     }
-    MapListHairline()
 }
 
 /** Polska odmiana po liczbie wyników: 1 dopasowanie, 2–4 dopasowania, 5+ dopasowań. */

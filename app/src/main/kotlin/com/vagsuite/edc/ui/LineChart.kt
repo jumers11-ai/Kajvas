@@ -2,7 +2,6 @@ package com.vagsuite.edc.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,8 +17,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -34,23 +36,31 @@ class ChartSeries(
 )
 
 /*
- * Paleta serii. Krzywe leżą na stałym grafitowym polu wykresu (patrz niżej), więc każdy kolor musi mieć kontrast
- * właśnie z grafitem, a nie z tłem motywu. Barwy przyciemnione w oryginale (fiolet, zieleń, czerwień) zostały
- * rozjaśnione, a blady żółty przesunięty w stronę cytrynowej — na grafitowym tle ledwo odróżniał się od bursztynu.
+ * Paleta serii, osobna dla ciemnego i jasnego pola wykresu: każdy kolor musi mieć kontrast z tłem, na którym leży.
  * Kolejność dobrana tak, żeby dwa sąsiednie kanały nigdy nie wypadły w tym samym odcieniu.
  */
-private val Palette = listOf(
-    Color(0xFFFFB300), // bursztyn
-    Color(0xFF6FD3FF), // błękit
-    Color(0xFF8FE08F), // zieleń
-    Color(0xFFFF8A80), // czerwień
-    Color(0xFFD08BE8), // fiolet
+private val DarkPalette = listOf(
+    Color(0xFFFFB224), // bursztyn
+    Color(0xFF5CCBFF), // błękit
+    Color(0xFF7FE08A), // zieleń
+    Color(0xFFFF857A), // czerwień
+    Color(0xFFCF93F0), // fiolet
     Color(0xFFE8E04A), // cytryna
-    Color(0xFF5FD0C4), // morski
+    Color(0xFF55D3C4), // morski
     Color(0xFFFFA06B), // pomarańcz
 )
+private val LightPalette = listOf(
+    Color(0xFFB05A00),
+    Color(0xFF006FA8),
+    Color(0xFF1E7D32),
+    Color(0xFFC23A2E),
+    Color(0xFF7E3FA8),
+    Color(0xFF7A7000),
+    Color(0xFF00796B),
+    Color(0xFFAD3F6B),
+)
 
-fun chartColor(index: Int): Color = Palette[((index % Palette.size) + Palette.size) % Palette.size]
+fun chartColor(index: Int): Color = (if (darkPalette) DarkPalette else LightPalette).let { it[index.mod(it.size)] }
 
 /**
  * Multi-channel line chart. Every curve is scaled to its own min..max so that rpm, boost and temperature can share
@@ -58,23 +68,21 @@ fun chartColor(index: Int): Color = Palette[((index % Palette.size) + Palette.si
  */
 @Composable
 fun LineChart(series: List<ChartSeries>, modifier: Modifier = Modifier, height: Dp = 220.dp, windowSeconds: Double = 0.0) {
+    val grid = MaterialTheme.colorScheme.outlineVariant
     Column(modifier) {
         Canvas(
             Modifier
                 .fillMaxWidth()
                 .height(height)
-                .clip(RoundedCornerShape(6.dp))
-                // Pole wykresu zostaje grafitowe także w wariancie jasnym: paleta serii jest dobrana pod ciemne tło,
-                // a na jasnym bursztyn i cytryna zlałyby się z papierem.
-                .background(Graphite)
-                .border(1.dp, Hairline, RoundedCornerShape(6.dp)),
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.background),
         ) {
             val w = size.width
             val h = size.height
             // grid
             for (i in 1..3) {
                 val y = h * i / 4f
-                drawLine(Hairline, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                drawLine(grid, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
             }
             var tMax = 0.0
             var tMin = Double.MAX_VALUE
@@ -102,13 +110,23 @@ fun LineChart(series: List<ChartSeries>, modifier: Modifier = Modifier, height: 
                 val range = if (hi - lo < 1e-9) 1.0 else hi - lo
                 val path = Path()
                 var started = false
+                var firstX = 0f
+                var lastX = 0f
                 for (i in 0 until n) {
                     if (s.t[i] < tMin || s.v[i].isNaN()) continue
                     val px = ((s.t[i] - tMin) / span * w).toFloat()
                     val py = (h - 4f - ((s.v[i] - lo) / range * (h - 8f))).toFloat()
-                    if (!started) { path.moveTo(px, py); started = true } else path.lineTo(px, py)
+                    if (!started) { path.moveTo(px, py); firstX = px; started = true } else path.lineTo(px, py)
+                    lastX = px
                 }
-                drawPath(path, s.color, style = Stroke(width = 2f))
+                // Poświata pod krzywą tylko przy jednym lub dwóch kanałach — przy większej liczbie robi się z niej błoto.
+                if (series.size <= 2 && started) {
+                    val area = Path()
+                    area.addPath(path)
+                    area.lineTo(lastX, h); area.lineTo(firstX, h); area.close()
+                    drawPath(area, Brush.verticalGradient(listOf(s.color.copy(alpha = 0.22f), Color.Transparent)))
+                }
+                drawPath(path, s.color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
         for (s in series) {
@@ -120,7 +138,7 @@ fun LineChart(series: List<ChartSeries>, modifier: Modifier = Modifier, height: 
             // Legenda dwuwierszowa: na wąskim telefonie nazwa kanału i trzy liczby nie mieszczą się w jednej linii.
             Column(Modifier.fillMaxWidth().padding(top = 5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(s.color))
+                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(s.color))
                     // Nazwa kanału zostaje po angielsku — pochodzi z pliku etykiet i z parsera logu.
                     Text(
                         "  " + s.name,

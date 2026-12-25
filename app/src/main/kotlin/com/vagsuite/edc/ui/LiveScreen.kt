@@ -16,10 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TextButton
@@ -98,8 +96,8 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
 
         ScreenHeader(
+            "Na żywo",
             "Sterownik " + moduleLabelPl(state.moduleAddress),
-            "Dane na żywo z bloków pomiarowych",
         ) {
             when {
                 LiveBus.recordingTo != null -> StatusPill("nagrywanie", FailRed)
@@ -108,24 +106,19 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             }
         }
 
-        InterfaceCard(state, busy = LiveBus.running)
-
-        if (!state.interfaceKind.rawKLine) {
-            SectionCard("Ten ekran wymaga kabla KKL", accent = WarnAmber) {
-                Text(
-                    "Wybrany jest ${state.interfaceKind.label} — interpreter OBD-II. Bloki pomiarowe VAG-a, " +
-                        "pamięć błędów sterowników, adaptacje i wsad potrzebują kabla przepuszczającego surowe " +
-                        "bajty K-line. Generyczne dane i kody P są na ekranie OBD-II.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                OutlinedButton(
-                    onClick = { state.goRoot(Screen.Obd) },
-                    modifier = Modifier.padding(top = 8.dp),
-                ) { Text("Przejdź do OBD-II", style = MaterialTheme.typography.labelLarge) }
-            }
+        // Pozostałe ekrany diagnostyki: osobno od przycisków odczytu, bo to przejścia, a nie akcje.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NavTile(AppIcon.Fault, "Błędy", Modifier.weight(1f)) { state.goRoot(Screen.Faults) }
+            NavTile(AppIcon.Sliders, "Adaptacje", Modifier.weight(1f)) { state.goRoot(Screen.Adaptation) }
+            NavTile(AppIcon.Actuator, "Testy wyjść", Modifier.weight(1f)) { state.goRoot(Screen.OutputTest) }
+            NavTile(AppIcon.Obd, "OBD-II", Modifier.weight(1f)) { state.goRoot(Screen.Obd) }
         }
 
-        ModuleCard(state)
+        // W trakcie odczytu interfejsu ani sterownika nie da się zmienić, więc te karty ustępują miejsca pomiarom.
+        if (!LiveBus.running) LiveSetupCards(state)
 
         if (state.basicSetting && LiveBus.running) {
             SectionCard("Tryb podstawowy pracuje", accent = FailRed) {
@@ -169,17 +162,15 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                 if (latency.isNotBlank()) {
                     KeyValue("Licznik opóźnienia przejściówki", latency)
                     if (!latency.startsWith("1 ms")) {
-                        Text(
+                        Hint(
                             "Przy niewłaściwym liczniku każda z 21 operacji odczytu na grupę kosztuje 16 ms " +
                                 "zamiast 1 ms — to różnica między około 60 a 380 ms na grupę. Kabel z układem " +
                                 "FTDI pozwala to ustawić; pozostałe nie.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
-            if (devices.isEmpty()) {
+            if (devices.isEmpty() && !state.simulation) {
                 Text(
                     "Nie znaleziono przejściówki USB-szeregowej. Podłącz kabel KKL do telefonu przez " +
                         "przejściówkę USB-OTG; przy pierwszym podłączeniu Android poprosi o uprawnienie.",
@@ -219,7 +210,7 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                         color = if (selectedGroups.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Live,
                     )
                 }
-                OutlinedButton(enabled = !LiveBus.running, onClick = { pickerOpen = true }) {
+                SoftButton(enabled = !LiveBus.running, onClick = { pickerOpen = true }) {
                     Text("Wybierz…", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -239,13 +230,11 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                     )
                 }
             } else {
-                Text(
+                Hint(
                     "Numery grup w tym sterowniku znaczą co innego niż w silniku, a nazw jego kanałów " +
                         "aplikacja nie zna. Wartości i jednostki są prawidłowe — przychodzą ze sterownika. " +
                         "Grupa, której sterownik nie zna, zostanie odrzucona i trafi do logu, więc listę " +
                         "można bezpiecznie sprawdzać po kolei.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -266,39 +255,27 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!LiveBus.running) {
-                    Button(onClick = { start() }) { Text("Start", style = MaterialTheme.typography.labelLarge) }
+                    PrimaryButton(onClick = { start() }) { Text("Start", style = MaterialTheme.typography.labelLarge) }
                 } else {
-                    Button(onClick = { stop() }) { Text("Stop", style = MaterialTheme.typography.labelLarge) }
+                    PrimaryButton(onClick = { stop() }) { Text("Stop", style = MaterialTheme.typography.labelLarge) }
                 }
-                OutlinedButton(
+                SoftButton(
                     enabled = LiveBus.running && LiveBus.recordingTo == null,
                     onClick = {
                         val name = "live-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(Date()) + ".csv"
                         state.liveReader?.StartRecording(name)
                     },
                 ) { Text("Nagrywaj", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(
+                SoftButton(
                     enabled = LiveBus.recordingTo != null,
                     onClick = { state.liveReader?.StopRecording() },
                 ) { Text("Zakończ nagrywanie", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(
+                SoftButton(
                     enabled = LiveBus.running,
                     onClick = { state.liveReader?.AddMarker("znacznik") },
                 ) { Text("Znacznik", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(onClick = { state.go(Screen.MapList) }, enabled = state.session != null) {
+                SoftButton(onClick = { state.go(Screen.MapList) }, enabled = state.session != null) {
                     Text("Mapy", style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(onClick = { state.goRoot(Screen.Faults) }) {
-                    Text("Błędy", style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(onClick = { state.goRoot(Screen.Adaptation) }) {
-                    Text("Adaptacje", style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(onClick = { state.goRoot(Screen.OutputTest) }) {
-                    Text("Testy wyjść", style = MaterialTheme.typography.labelLarge)
-                }
-                OutlinedButton(onClick = { state.goRoot(Screen.Obd) }) {
-                    Text("OBD-II", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -312,11 +289,11 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                     color = OkGreen,
                 )
                 FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
+                    PrimaryButton(onClick = {
                         val name = "VCDS-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date()) + ".csv"
                         onSaveCsv(rec.toByteArray(), name)
                     }) { Text("Zapisz CSV…", style = MaterialTheme.typography.labelLarge) }
-                    OutlinedButton(onClick = {
+                    SoftButton(onClick = {
                         // Hand the recording to the log viewer rather than publishing it here: the viewer is
                         // the single place that publishes to LogTrace, and from there it lands on any map
                         // whose axes match the log's channels.
@@ -324,7 +301,7 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                         LogViewerInbox.deliver(String(rec.toByteArray(), Charsets.UTF_8), name)
                         state.goRoot(Screen.LogViewer)
                     }) { Text("Pokaż na mapie", style = MaterialTheme.typography.labelLarge) }
-                    OutlinedButton(onClick = { state.liveRecording = null }) {
+                    SoftButton(onClick = { state.liveRecording = null }) {
                         Text("Odrzuć", style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -339,6 +316,42 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             if (shown.isEmpty() && names.isNotEmpty()) shown.addAll(names.take(4))
         }
         if (names.isNotEmpty()) {
+            val gauges = names.filter { shown.contains(it) }.take(4)
+            if (gauges.isNotEmpty()) {
+                SectionCard("Wskaźniki", accent = Live) {
+                    for (pair in gauges.chunked(2)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            for (n in pair) {
+                                val latest = LiveBus.latest(n)
+                                val range = LiveBus.rangeOf(n)
+                                val span = if (range == null) 0.0 else range.second - range.first
+                                val at = if (range == null || span < 1e-9 || latest.first.isNaN()) 0.0
+                                else (latest.first - range.first) / span
+                                GaugeTile(
+                                    name = n,
+                                    value = if (latest.first.isNaN()) "-" else plShort(latest.first),
+                                    unit = latest.second,
+                                    fraction = at.toFloat(),
+                                    min = if (range == null) "" else plShort(range.first),
+                                    max = if (range == null) "" else plShort(range.second),
+                                    color = chartColor(names.indexOf(n)),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Text(
+                        "Łuk pokazuje zakres widziany od startu odczytu, nie zakres fabryczny.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             SectionCard("Wykres", accent = Live) {
                 val series = remember(gen, shown.size, windowSeconds) {
                     names.filter { shown.contains(it) }.mapIndexedNotNull { _, n ->
@@ -393,7 +406,7 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                             .clickable { if (on) shown.remove(n) else shown.add(n) }
                             .padding(vertical = 2.dp),
@@ -423,6 +436,8 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             }
         }
 
+        if (LiveBus.running) LiveSetupCards(state)
+
         // ---------------- the log
         SectionCard("Log") {
             if (state.log.isEmpty()) {
@@ -435,7 +450,7 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                         color = if (line.error) FailRed else MaterialTheme.colorScheme.onSurface,
                     )
                 }
-                OutlinedButton(onClick = { state.clearLog() }, modifier = Modifier.padding(top = 8.dp)) {
+                SoftButton(onClick = { state.clearLog() }, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Wyczyść", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -496,6 +511,29 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
     }
 }
 
+/** Czym i z czym się łączymy: interfejs oraz sterownik. */
+@Composable
+private fun LiveSetupCards(state: AppState) {
+    InterfaceCard(state, busy = LiveBus.running)
+
+    if (!state.interfaceKind.rawKLine) {
+        SectionCard("Ten ekran wymaga kabla KKL", accent = WarnAmber) {
+            Text(
+                "Wybrany jest ${state.interfaceKind.label} — interpreter OBD-II. Bloki pomiarowe VAG-a, " +
+                    "pamięć błędów sterowników, adaptacje i wsad potrzebują kabla przepuszczającego surowe " +
+                    "bajty K-line. Generyczne dane i kody P są na ekranie OBD-II.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            SoftButton(
+                onClick = { state.goRoot(Screen.Obd) },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text("Przejdź do OBD-II", style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+
+    ModuleCard(state)
+}
+
 /** Refreshes the adapter list once when the screen appears. */
 @Composable
 private fun LaunchedEffectRefreshDevices(context: android.content.Context, onResult: (List<String>) -> Unit) {
@@ -522,3 +560,9 @@ private val PlLocale = Locale("pl")
 private fun plFmt1(x: Double): String = if (x.isNaN()) "-" else String.format(PlLocale, "%.1f", x)
 
 private fun plFmt2(x: Double): String = if (x.isNaN()) "-" else String.format(PlLocale, "%.2f", x)
+
+/** Liczba na wskaźnik: im większa, tym mniej miejsc po przecinku, żeby zmieściła się w łuku. */
+private fun plShort(x: Double): String {
+    val a = kotlin.math.abs(x)
+    return String.format(PlLocale, if (a >= 100) "%.0f" else if (a >= 10) "%.1f" else "%.2f", x)
+}

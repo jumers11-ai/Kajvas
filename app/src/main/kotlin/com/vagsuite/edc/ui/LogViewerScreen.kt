@@ -16,14 +16,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -165,7 +163,7 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
 
     LaunchedEffect(traceOn) { LogTrace.enabled = traceOn }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
 
         val current = log
         if (current == null) {
@@ -178,7 +176,7 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
                 error?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = FailRed, modifier = Modifier.padding(top = 8.dp))
                 }
-                Button(onClick = onPick, modifier = Modifier.padding(top = 10.dp)) {
+                PrimaryButton(onClick = onPick, modifier = Modifier.padding(top = 10.dp)) {
                     Text("Otwórz log…", style = MaterialTheme.typography.labelLarge)
                 }
                 Text(
@@ -203,11 +201,11 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
             KeyValue("Długość", lvSec(current.EndTime - current.StartTime))
             if (current.Markers.isNotEmpty()) KeyValue("Znaczniki", current.Markers.size.toString())
             FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPick) { Text("Otwórz log…", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(onClick = { for (v in views) v.visible = true }) {
+                SoftButton(onClick = onPick) { Text("Otwórz log…", style = MaterialTheme.typography.labelLarge) }
+                SoftButton(onClick = { for (v in views) v.visible = true }) {
                     Text("Pokaż wszystkie", style = MaterialTheme.typography.labelLarge)
                 }
-                OutlinedButton(onClick = { for (v in views) v.visible = false }) {
+                SoftButton(onClick = { for (v in views) v.visible = false }) {
                     Text("Ukryj wszystkie", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -292,16 +290,14 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
-            Text(
+            Hint(
                 "Mapa dostaje ślad tylko wtedy, gdy któryś kanał tego logu pasuje do jej osi: dopasowanie idzie " +
                     "po nazwie osi i jednostce (rpm, mg/stroke, mbar, °C, km/h), więc mapa, której osie nie " +
                     "nazywają niczego, co ten log zapisał, zostaje bez śladu. Mapy z jedną wartością na osi nie " +
                     "potrzebują dla niej kanału.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            OutlinedButton(onClick = { state.go(Screen.MapList) }, modifier = Modifier.padding(top = 10.dp)) {
+            SoftButton(onClick = { state.go(Screen.MapList) }, modifier = Modifier.padding(top = 10.dp)) {
                 Text("Pokaż na mapie", style = MaterialTheme.typography.labelLarge)
             }
             Text(
@@ -420,11 +416,9 @@ private fun LvAxisPicker(state: AppState, log: LogFile, rev: Int, onChanged: () 
             Text("Ten wsad nie ma nazwanych osi map.", style = MaterialTheme.typography.bodyMedium)
             return@SectionCard
         }
-        Text(
+        Hint(
             "„Automatycznie” to dopasowanie po nazwie osi i jednostce; wybierz kanał, żeby wymusić go na każdej " +
                 "mapie z tą osią, albo „(brak)”, żeby zostawić oś bez dopasowania.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         for (a in axes) key(a.name) { LvAxisRow(log, a, rev, onChanged) }
     }
@@ -442,7 +436,7 @@ private fun LvAxisRow(log: LogFile, axis: LvAxis, rev: Int, onChanged: () -> Uni
             style = MaterialTheme.typography.bodyMedium,
         )
         Box {
-            OutlinedButton(onClick = { open = true }) {
+            SoftButton(onClick = { open = true }) {
                 Text(
                     when (chosen) {
                         null -> "Automatycznie: " + (auto ?: "brak pasującego kanału")

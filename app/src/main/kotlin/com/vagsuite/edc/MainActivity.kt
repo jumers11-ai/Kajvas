@@ -8,6 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,13 +19,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -29,13 +34,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vagsuite.edc.ui.AppIcon
+import com.vagsuite.edc.ui.AppIconView
 import com.vagsuite.edc.ui.Edc16Screen
 import com.vagsuite.edc.ui.EcuScreen
 import com.vagsuite.edc.ui.AdaptationScreen
@@ -204,7 +216,7 @@ private fun App(state: AppState = viewModel()) {
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = { BottomBar(state) },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).fillMaxSize().screenEnter(state.screen)) {
             when (val s = state.screen) {
                 is Screen.Files -> FileScreen(
                     state = state,
@@ -245,11 +257,15 @@ private fun App(state: AppState = viewModel()) {
             if (busy != null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
+                        Modifier
+                            .shadow(18.dp, RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 28.dp, vertical = 22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         CircularProgressIndicator(Modifier.size(42.dp))
-                        Text(busy, color = MaterialTheme.colorScheme.onBackground)
+                        Text(busy, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -260,38 +276,56 @@ private fun App(state: AppState = viewModel()) {
 /** Pasek widoczny na każdym ekranie, żeby nikt nie wziął wymyślonych danych za dane z samochodu. */
 @Composable
 private fun SimulationBanner() {
-    androidx.compose.material3.Surface(color = com.vagsuite.edc.ui.WarnAmber) {
+    Surface(color = MaterialTheme.colorScheme.primary) {
         Text(
-            "TRYB SYMULACJI — to nie jest prawdziwy sterownik",
+            "Tryb symulacji — to nie jest prawdziwy sterownik",
             style = MaterialTheme.typography.labelLarge,
-            color = androidx.compose.ui.graphics.Color.Black,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(vertical = 7.dp, horizontal = 16.dp),
         )
     }
 }
 
+/** Wejście ekranu: krótkie pojawienie się z lekkim uniesieniem. Tylko nowy ekran — stary znika od razu. */
+@Composable
+private fun Modifier.screenEnter(screen: Screen): Modifier {
+    val progress = remember(screen) { Animatable(0f) }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(220)) }
+    return graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 14.dp.toPx()
+    }
+}
+
+/** Pływający pasek zakładek. */
 @Composable
 private fun BottomBar(state: AppState) {
     val hasFile = state.session != null
     // W trakcie odczytu, zapisu albo parsowania zmiana ekranu zerwałaby pompę, która przenosi pytania wątku
     // roboczego do okien dialogowych (patrz EcuScreen), więc zakładki są wtedy zablokowane.
     val idle = state.busy == null
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(6.dp),
     ) {
-        // Ikony rysowane znakiem, nie emoji: mają być jednobarwne i brać kolor z motywu, a nie wnosić własnej
-        // kolorystyki na grafitowy panel.
-        NavTab(state, Screen.Files, "▤", "Wsad", enabled = idle,
-            selected = state.screen is Screen.Files)
-        NavTab(state, Screen.MapList, "▦", "Mapy", enabled = hasFile && idle,
+        NavTab(state, Screen.Files, AppIcon.File, "Wsad", enabled = idle,
+            selected = state.screen is Screen.Files || state.screen is Screen.Edc16)
+        NavTab(state, Screen.MapList, AppIcon.Maps, "Mapy", enabled = hasFile && idle,
             selected = state.screen is Screen.MapList || state.screen is Screen.MapEditor)
-        NavTab(state, Screen.Live, "∿", "Na żywo", enabled = idle,
+        NavTab(state, Screen.Live, AppIcon.Gauge, "Na żywo", enabled = idle,
             selected = state.screen is Screen.Live || state.screen is Screen.Faults ||
                 state.screen is Screen.Adaptation || state.screen is Screen.Obd || state.screen is Screen.OutputTest)
-        NavTab(state, Screen.Ecu, "⇅", "Sterownik", enabled = idle,
+        NavTab(state, Screen.Ecu, AppIcon.Chip, "Sterownik", enabled = idle,
             selected = state.screen is Screen.Ecu)
-        NavTab(state, Screen.Tools, "⚙", "Narzędzia", enabled = idle,
+        NavTab(state, Screen.Tools, AppIcon.Tools, "Narzędzia", enabled = idle,
             selected = state.screen is Screen.Tools || state.screen is Screen.Hex ||
                 state.screen is Screen.LogViewer || state.screen is Screen.RamProbe)
     }
@@ -301,25 +335,30 @@ private fun BottomBar(state: AppState) {
 private fun RowScope.NavTab(
     state: AppState,
     target: Screen,
-    glyph: String,
+    icon: AppIcon,
     label: String,
     enabled: Boolean,
     selected: Boolean,
 ) {
-    NavigationBarItem(
-        selected = selected,
-        enabled = enabled,
-        onClick = { state.goRoot(target) },
-        icon = { Text(glyph, style = MaterialTheme.typography.titleMedium) },
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-        colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            indicatorColor = MaterialTheme.colorScheme.surfaceVariant,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    )
+    val scheme = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (selected) scheme.primaryContainer else scheme.surface, label = "zakładka")
+    val ink = when {
+        selected -> scheme.primary
+        enabled -> scheme.onSurfaceVariant
+        else -> scheme.onSurfaceVariant.copy(alpha = 0.35f)
+    }
+    Column(
+        Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(fill)
+            .selectable(selected = selected, enabled = enabled, role = Role.Tab) { state.goRoot(target) }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AppIconView(icon, ink, size = 23.dp)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+    }
 }
 
 /**

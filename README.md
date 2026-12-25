@@ -285,5 +285,5 @@ Aplikacja jest na licencji **GNU GPL v3** (plik `LICENSE`). Pochodzenie poszczeg
 
 ## Licencje krojów pisma
 
-Kroje pisma dołączone do aplikacji: **Barlow Condensed** i **JetBrains Mono**, oba na licencji SIL Open Font
+Kroje pisma dołączone do aplikacji: **Barlow**, **Saira Semi Condensed** i **JetBrains Mono**, wszystkie na licencji SIL Open Font
 License 1.1 — teksty licencji w `app/src/main/assets/licenses/`.

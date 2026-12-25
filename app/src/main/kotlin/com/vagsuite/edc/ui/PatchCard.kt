@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -37,22 +36,20 @@ fun PatchCard(state: AppState) {
     val report = state.patchState()
 
     SectionCard("Łatka pliku (np. wiele zestawów map)") {
-        Text(
+        Hint(
             "Wczytaj opis łatki przygotowany i sprawdzony na ławie dla Twojej wersji oprogramowania. Aplikacja " +
                 "nie ma własnych bajtów łatki: sprawdza, że w pliku są dokładnie bajty oryginału, wpisuje zmianę " +
                 "jednym krokiem cofania i poprawia sumy kontrolne (EDC15).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-            OutlinedButton(onClick = { launcher.launch(arrayOf("*/*")) }) {
+            SoftButton(onClick = { launcher.launch(arrayOf("*/*")) }) {
                 Text("Wczytaj opis łatki", style = MaterialTheme.typography.labelLarge)
             }
             if (patch != null && report != null) {
-                OutlinedButton(enabled = report.state == ImagePatch.State.Original, onClick = { state.applyPatch() }) {
+                SoftButton(enabled = report.state == ImagePatch.State.Original, onClick = { state.applyPatch() }) {
                     Text("Zastosuj", style = MaterialTheme.typography.labelLarge)
                 }
-                OutlinedButton(enabled = report.state == ImagePatch.State.Patched, onClick = { state.revertPatch() }) {
+                SoftButton(enabled = report.state == ImagePatch.State.Patched, onClick = { state.revertPatch() }) {
                     Text("Zdejmij", style = MaterialTheme.typography.labelLarge)
                 }
             }

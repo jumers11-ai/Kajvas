@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -95,7 +93,7 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader(
             "Pamięć błędów",
             "Sterownik " + moduleLabelPl(state.moduleAddress),
@@ -121,14 +119,14 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                 Modifier.fillMaxWidth().padding(top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(enabled = !LiveBus.running, onClick = { run(clear = false) }) {
+                PrimaryButton(enabled = !LiveBus.running, onClick = { run(clear = false) }) {
                     Text("Odczytaj błędy", style = MaterialTheme.typography.labelLarge)
                 }
-                OutlinedButton(
+                SoftButton(
                     enabled = !LiveBus.running && state.faults != null,
                     onClick = { confirmClear = true },
                 ) { Text("Skasuj błędy", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(onClick = { state.goRoot(Screen.Live) }) {
+                SoftButton(onClick = { state.goRoot(Screen.Live) }) {
                     Text("Na żywo", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -140,7 +138,7 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                     color = WarnAmber,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                OutlinedButton(
+                SoftButton(
                     onClick = { LiveSession.stop(state) },
                     modifier = Modifier.padding(top = 6.dp),
                 ) { Text("Zatrzymaj odczyt na żywo", style = MaterialTheme.typography.labelLarge) }
@@ -206,7 +204,7 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                             }
                         }
                     }
-                    Text(
+                    Hint(
                         "Numer kodu to pięciocyfrowy kod VAG — po nim znajdziesz opis usterki. Aplikacja nie " +
                             "dopisuje własnych opisów, bo ich źródłem są pliki etykiet VCDS, których tu nie ma, " +
                             "a zgadnięty opis usterki w aucie bywa gorszy niż jego brak." +
@@ -214,8 +212,6 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                             else " Ten sterownik odpowiada protokołem KWP2000, w którym bajt statusu ma inne " +
                                 "znaczenie niż w KW1281, więc zostaje pokazany surowo — bez podziału na błąd " +
                                 "trwały i sporadyczny.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 10.dp),
                     )
                 }
@@ -234,7 +230,7 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                     )
                 }
             }
-            OutlinedButton(onClick = { state.clearLog() }, modifier = Modifier.padding(top = 6.dp)) {
+            SoftButton(onClick = { state.clearLog() }, modifier = Modifier.padding(top = 6.dp)) {
                 Text("Wyczyść", style = MaterialTheme.typography.labelLarge)
             }
         }

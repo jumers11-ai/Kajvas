@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,10 +63,7 @@ fun RamProbeScreen(state: AppState) {
     val address = addressText.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)
         ?.takeIf { it in 0..0xFFFF }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader("Próba zapisu do pamięci", "Czy ten sterownik w ogóle pozwala pisać do RAM-u")
 
         SectionCard("Co to sprawdza", accent = WarnAmber) {
@@ -152,7 +147,7 @@ fun RamProbeScreen(state: AppState) {
                     "Na kablu może być tylko jedna sesja.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                OutlinedButton(
+                SoftButton(
                     onClick = { LiveSession.stop(state) },
                     modifier = Modifier.padding(top = 8.dp),
                 ) { Text("Zatrzymaj odczyt", style = MaterialTheme.typography.labelLarge) }
@@ -161,16 +156,16 @@ fun RamProbeScreen(state: AppState) {
 
         SectionCard("Zanim sprawdzisz pojedynczy adres") {
             Text(
-                "Odmowa pod jednym adresem nie mowi, czy chroniony jest ten adres, czy sterownik nie obsluguje " +
-                    "odczytu pamieci w ogole. Skan sprawdza caly zakres C000\u2013FDFF samym ODCZYTEM, wiec " +
-                    "niczego nie zmienia, i te dwie rzeczy rozroznia: zaden adres \u2014 bloku nie ma, " +
-                    "czesc adresow \u2014 reszta jest chroniona.",
+                "Odmowa pod jednym adresem nie mówi, czy chroniony jest ten adres, czy sterownik nie obsługuje " +
+                    "odczytu pamięci w ogóle. Skan sprawdza cały zakres C000\u2013FDFF samym ODCZYTEM, więc " +
+                    "niczego nie zmienia, i te dwie rzeczy rozróżnia: żaden adres \u2014 bloku nie ma, " +
+                    "część adresów \u2014 reszta jest chroniona.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Switch(checked = useLogin, onCheckedChange = { useLogin = it })
                 Text(
-                    "Zaloguj sie kodem przed dostepem do pamieci",
+                    "Zaloguj się kodem przed dostępem do pamięci",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(start = 8.dp),
                 )
@@ -187,14 +182,14 @@ fun RamProbeScreen(state: AppState) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            OutlinedButton(
+            SoftButton(
                 enabled = !LiveBus.running && state.busy == null && state.interfaceKind.rawKLine &&
                     (!useLogin || login != null),
                 onClick = {
                     result = null
                     scan = null
                     problem = null
-                    state.runJob("Skanowanie pamieci\u2026") {
+                    state.runJob("Skanowanie pamięci\u2026") {
                         val outcome = withContext(Dispatchers.IO) {
                             try {
                                 val denied = UsbConnector.ensurePermission(context)
@@ -215,25 +210,25 @@ fun RamProbeScreen(state: AppState) {
                                 }
                             },
                             onFailure = { e ->
-                                problem = e.message ?: "Skan nie doszedl do skutku."
+                                problem = e.message ?: "Skan nie doszedł do skutku."
                                 state.logLine(problem ?: "", error = true)
                             },
                         )
                     }
                 },
                 modifier = Modifier.padding(top = 8.dp),
-            ) { Text("Przeskanuj pamiec (tylko odczyt)", style = MaterialTheme.typography.labelLarge) }
+            ) { Text("Przeskanuj pamięć (tylko odczyt)", style = MaterialTheme.typography.labelLarge) }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton(
                 enabled = address != null && !LiveBus.running && state.busy == null &&
                     state.interfaceKind.rawKLine,
                 onClick = {
                     result = null
                     scan = null
                     problem = null
-                    val at = address ?: return@Button
+                    val at = address ?: return@PrimaryButton
                     state.runJob("Próba zapisu do pamięci…") {
                         val outcome = withContext(Dispatchers.IO) {
                             try {
@@ -274,7 +269,7 @@ fun RamProbeScreen(state: AppState) {
                 },
             ) { Text("Sprawdź", style = MaterialTheme.typography.labelLarge) }
 
-            OutlinedButton(onClick = { state.go(Screen.Tools) }) {
+            SoftButton(onClick = { state.go(Screen.Tools) }) {
                 Text("Narzędzia", style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -317,8 +312,8 @@ fun RamProbeScreen(state: AppState) {
                     )
                 } else {
                     Text(
-                        "Jesli nie probowales jeszcze z logowaniem, wlacz je powyzej i przeskanuj jeszcze raz: " +
-                            "czesc sterownikow oddaje pamiec dopiero po zalogowaniu.",
+                        "Jeśli nie próbowałeś jeszcze z logowaniem, włącz je powyżej i przeskanuj jeszcze raz: " +
+                            "część sterowników oddaje pamięć dopiero po zalogowaniu.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp),

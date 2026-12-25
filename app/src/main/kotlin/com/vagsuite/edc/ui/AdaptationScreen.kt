@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,10 +66,7 @@ fun AdaptationScreen(state: AppState) {
     val testedHere = if (channel != null && AdaptBus.channel == channel) AdaptBus.tested else AdaptBus.NONE
     val canWrite = running && channel != null && newValue != null && storedHere != AdaptBus.NONE
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader(
             "Adaptacje",
             "Sterownik " + moduleLabelPl(state.moduleAddress),
@@ -118,14 +113,14 @@ fun AdaptationScreen(state: AppState) {
                     color = WarnAmber,
                     modifier = Modifier.padding(top = 8.dp),
                 )
-                OutlinedButton(
+                SoftButton(
                     onClick = { LiveSession.stop(state) },
                     modifier = Modifier.padding(top = 6.dp),
                 ) { Text("Zatrzymaj odczyt na żywo", style = MaterialTheme.typography.labelLarge) }
             }
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!running) {
-                    Button(
+                    PrimaryButton(
                         enabled = !liveRunning && state.busy == null,
                         onClick = {
                             val problem = AdaptationRunner.start(state, context)
@@ -133,7 +128,7 @@ fun AdaptationScreen(state: AppState) {
                         },
                     ) { Text("Połącz", style = MaterialTheme.typography.labelLarge) }
                 } else {
-                    OutlinedButton(onClick = { AdaptationRunner.stop(state) }) {
+                    SoftButton(onClick = { AdaptationRunner.stop(state) }) {
                         Text("Rozłącz", style = MaterialTheme.typography.labelLarge)
                     }
                     TextButton(onClick = { showLogin = !showLogin }) {
@@ -192,7 +187,7 @@ fun AdaptationScreen(state: AppState) {
                         textStyle = NumberStyle,
                         modifier = Modifier.weight(1f),
                     )
-                    Button(
+                    PrimaryButton(
                         enabled = state.loginCode.toIntOrNull() != null,
                         onClick = {
                             state.loginCode.toIntOrNull()?.let { AdaptationRunner.login(state, it, wsc) }
@@ -220,7 +215,7 @@ fun AdaptationScreen(state: AppState) {
                     textStyle = NumberStyle,
                     modifier = Modifier.weight(1f),
                 )
-                Button(
+                PrimaryButton(
                     enabled = running && channel != null,
                     onClick = { channel?.let { AdaptationRunner.read(state, it) } },
                 ) { Text("Odczytaj", style = MaterialTheme.typography.labelLarge) }
@@ -258,7 +253,7 @@ fun AdaptationScreen(state: AppState) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                SoftButton(
                     enabled = canWrite,
                     onClick = {
                         if (channel != null && newValue != null) AdaptationRunner.test(state, channel, newValue)
@@ -357,7 +352,7 @@ fun AdaptationScreen(state: AppState) {
             }
         }
 
-        OutlinedButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(top = 4.dp)) {
+        SoftButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text("Dane na żywo", style = MaterialTheme.typography.labelLarge)
         }
     }
