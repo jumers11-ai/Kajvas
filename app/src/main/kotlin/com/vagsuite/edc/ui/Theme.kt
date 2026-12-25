@@ -2,14 +2,12 @@ package com.vagsuite.edc.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -180,10 +178,8 @@ fun VagTheme(content: @Composable () -> Unit) {
         colorScheme = if (dark) DarkScheme else LightScheme,
         shapes = AppShapes,
         typography = AppTypography,
-    ) {
-        // Domyślne 48 dp rozpycha rzędy plakietek; 42 dp nadal wygodnie trafia się palcem.
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 42.dp, content = content)
-    }
+        content = content,
+    )
 }
 
 /**

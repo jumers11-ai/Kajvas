@@ -197,7 +197,7 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
 
         DtcLabelsCard(state, onImportLabels)
 
-        SoftButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(top = 4.dp)) {
+        SoftButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text("Funkcje VAG-a (kabel KKL)", style = MaterialTheme.typography.labelLarge)
         }
     }

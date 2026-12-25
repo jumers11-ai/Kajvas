@@ -239,7 +239,7 @@ fun Edc16Screen(state: AppState, onImportDefs: () -> Unit) {
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SoftButton(onClick = { state.goRoot(Screen.MapList) }) {
                 Text("Lista map", style = MaterialTheme.typography.labelLarge)
             }

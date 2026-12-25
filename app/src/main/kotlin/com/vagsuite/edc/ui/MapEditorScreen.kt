@@ -250,6 +250,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                     modifier = Modifier.weight(1f),
                 )
                 if (table.isModified) StatusPill("Zmieniona", WarnAmber)
+                SoftButton(onClick = { state.back() }, modifier = Modifier.padding(start = 8.dp)) { OpLabel("Wstecz") }
             }
             Text(
                 "0x%X   %d x %d   %s".format(
@@ -357,6 +358,10 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 AssistChip(onClick = { if (edit.undo()) opsVersion++ }, label = { ChipLabel("cofnij") })
                 AssistChip(onClick = { if (edit.redo()) opsVersion++ }, label = { ChipLabel("ponów") })
                 AssistChip(onClick = { edit.revertAll(); opsVersion++ }, label = { ChipLabel("przywróć") })
+                AssistChip(
+                    onClick = { state.go(com.vagsuite.edc.Screen.Hex(table.address)) },
+                    label = { ChipLabel("podgląd bajtów") },
+                )
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryButton(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
@@ -371,10 +376,6 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                         ) { OpLabel("Śledź teraz") }
                     }
                 }
-                SoftButton(onClick = { state.back() }) { OpLabel("Wstecz") }
-                SoftButton(onClick = {
-                    state.go(com.vagsuite.edc.Screen.Hex(table.address))
-                }) { OpLabel("Hex tutaj") }
             }
         }
     }

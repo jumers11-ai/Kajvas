@@ -68,13 +68,15 @@ class PreviewShots {
         go(Screen.MapEditor("Boost target map", 0x51000)); shot("04-edytor") }
     @Test @Config(qualifiers = "w400dp-h860dp-night-hdpi") fun c_live() { go(Screen.Live); shot("05-zywo"); go(Screen.Ecu); shot("06-sterownik"); go(Screen.Tools); shot("07-narzedzia") }
     @Test @Config(qualifiers = "w400dp-h3000dp-night-hdpi") fun d_liveRun() { live(); shot("08-zywo-praca"); rule.runOnUiThread { LiveSession.stop(state) } }
-    @Test @Config(qualifiers = "w400dp-h1900dp-night-hdpi") fun e_other() { go(Screen.Faults); shot("09-bledy"); go(Screen.Adaptation); shot("10-adaptacje"); go(Screen.OutputTest); shot("11-testy"); go(Screen.Obd); shot("12-obd") }
+    @Test @Config(qualifiers = "w400dp-h1900dp-night-hdpi") fun e_other() { go(Screen.Faults); shot("09-bledy"); go(Screen.Adaptation); shot("10-adaptacje"); go(Screen.OutputTest); shot("11-testy"); go(Screen.Obd); shot("12-obd"); go(Screen.RamProbe); shot("23-ram") }
     @Test @Config(qualifiers = "w400dp-h2400dp-notnight-hdpi") fun f_light() { openDemo(); go(Screen.Files); shot("13-jasny-wsad"); go(Screen.MapList); shot("14-jasny-mapy") }
     @Test @Config(qualifiers = "w400dp-h3000dp-notnight-hdpi") fun g_lightLive() { live(); shot("15-jasny-zywo"); rule.runOnUiThread { LiveSession.stop(state) } }
 
     @Test @Config(qualifiers = "w360dp-h740dp-night-hdpi") fun h_small() {
         openDemo(); go(Screen.MapEditor("Boost target map", 0x51000)); shot("16-maly-edytor")
         go(Screen.Live); shot("17-maly-zywo"); go(Screen.Files); shot("18-maly-wsad"); go(Screen.Hex(0x50000)); shot("19-maly-hex") }
+    @Test @Config(qualifiers = "w360dp-h740dp-night-hdpi") fun k_nosim() {
+        rule.runOnUiThread { state.setSimulation(false) }; shot("24-start-bez-symulacji"); go(Screen.Live); shot("25-zywo-bez-symulacji") }
     @Test fun i_dialog() {
         go(Screen.Faults); shot("20-bledy")
         rule.onAllNodesWithText("Zmień…")[0].performClick(); rule.mainClock.advanceTimeBy(600)

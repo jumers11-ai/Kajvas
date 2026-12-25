@@ -96,8 +96,8 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
 
         ScreenHeader(
+            "Na żywo",
             "Sterownik " + moduleLabelPl(state.moduleAddress),
-            "Dane na żywo z bloków pomiarowych",
         ) {
             when {
                 LiveBus.recordingTo != null -> StatusPill("nagrywanie", FailRed)

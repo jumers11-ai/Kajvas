@@ -352,7 +352,7 @@ fun AdaptationScreen(state: AppState) {
             }
         }
 
-        SoftButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(top = 4.dp)) {
+        SoftButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Text("Dane na żywo", style = MaterialTheme.typography.labelLarge)
         }
     }

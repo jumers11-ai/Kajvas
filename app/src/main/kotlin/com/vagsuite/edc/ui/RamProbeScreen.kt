@@ -220,7 +220,7 @@ fun RamProbeScreen(state: AppState) {
             ) { Text("Przeskanuj pamiec (tylko odczyt)", style = MaterialTheme.typography.labelLarge) }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PrimaryButton(
                 enabled = address != null && !LiveBus.running && state.busy == null &&
                     state.interfaceKind.rawKLine,
