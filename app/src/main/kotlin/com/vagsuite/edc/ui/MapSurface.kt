@@ -25,9 +25,9 @@ private val DemoSurface = SurfaceData(
     Array(12) { r ->
         FloatArray(15) { c ->
             val x = c / 14f
-            val y = r / 11f
+            val y = 1f - r / 11f
             val ridge = exp(-((x - 0.62f) * (x - 0.62f)) / 0.085f)
-            (0.10f + 0.80f * y * ridge + 0.10f * x).coerceIn(0f, 1f)
+            (0.04f + 0.86f * y * ridge + 0.10f * x).coerceIn(0f, 1f)
         }
     },
 )

@@ -48,10 +48,7 @@ fun Edc16Screen(state: AppState, onImportDefs: () -> Unit) {
     var candidates by remember { mutableStateOf<List<MapCandidate>>(emptyList()) }
     var wordCells by remember { mutableStateOf(true) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader("EDC16", "Mapy w pliku EDC16U1, EDC16U31 i EDC16U34")
 
         SectionCard(

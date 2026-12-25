@@ -2,7 +2,11 @@ package com.vagsuite.edc
 
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -67,4 +71,18 @@ class PreviewShots {
     @Test @Config(qualifiers = "w400dp-h1900dp-night-hdpi") fun e_other() { go(Screen.Faults); shot("09-bledy"); go(Screen.Adaptation); shot("10-adaptacje"); go(Screen.OutputTest); shot("11-testy"); go(Screen.Obd); shot("12-obd") }
     @Test @Config(qualifiers = "w400dp-h2400dp-notnight-hdpi") fun f_light() { openDemo(); go(Screen.Files); shot("13-jasny-wsad"); go(Screen.MapList); shot("14-jasny-mapy") }
     @Test @Config(qualifiers = "w400dp-h3000dp-notnight-hdpi") fun g_lightLive() { live(); shot("15-jasny-zywo"); rule.runOnUiThread { LiveSession.stop(state) } }
+
+    @Test @Config(qualifiers = "w360dp-h740dp-night-hdpi") fun h_small() {
+        openDemo(); go(Screen.MapEditor("Boost target map", 0x51000)); shot("16-maly-edytor")
+        go(Screen.Live); shot("17-maly-zywo"); go(Screen.Files); shot("18-maly-wsad"); go(Screen.Hex(0x50000)); shot("19-maly-hex") }
+    @Test fun i_dialog() {
+        go(Screen.Faults); shot("20-bledy")
+        rule.onAllNodesWithText("Zmień…")[0].performClick(); rule.mainClock.advanceTimeBy(600)
+        rule.onNode(isDialog()).captureRoboImage("build/shots/21-dialog.png") }
+    @Test @Config(qualifiers = "w400dp-h2000dp-night-hdpi") fun j_faults() {
+        rule.runOnUiThread { state.setSimulation(true); state.goRoot(Screen.Faults) }
+        rule.waitForIdle(); rule.onNodeWithText("Odczytaj błędy").performClick()
+        val end = System.currentTimeMillis() + 9000
+        while (System.currentTimeMillis() < end) { Thread.sleep(50); rule.mainClock.advanceTimeBy(50); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        shot("22-bledy-odczyt") }
 }

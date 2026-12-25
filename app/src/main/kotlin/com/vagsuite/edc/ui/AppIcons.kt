@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Ikony aplikacji: jedna rodzina, siatka 24×24, kreska 1,8 o okrągłych końcach. */
-enum class AppIcon { File, Maps, Gauge, Chip, Tools, Fault, Sliders, Actuator, Obd }
+enum class AppIcon { File, Maps, Gauge, Chip, Tools, Fault, Sliders, Actuator, Obd, Chevron }
 
 @Composable
 fun AppIconView(icon: AppIcon, color: Color, modifier: Modifier = Modifier, size: Dp = 24.dp) {
@@ -82,6 +82,7 @@ private fun DrawScope.drawAppIcon(icon: AppIcon, color: Color) {
         AppIcon.Actuator -> {
             line(13f, 3f, 5.5f, 13.5f, 11.5f, 13.5f, 10.5f, 21f, 18.5f, 10.5f, 12.5f, 10.5f, 13f, 3f)
         }
+        AppIcon.Chevron -> line(9f, 5.5f, 15.5f, 12f, 9f, 18.5f)
         // obrys gniazda diagnostycznego
         AppIcon.Obd -> {
             closed(3f, 7f, 21f, 7f, 18.5f, 17f, 5.5f, 17f)

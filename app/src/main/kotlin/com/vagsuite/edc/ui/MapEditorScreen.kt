@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -240,15 +241,13 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(3.dp).height(22.dp).background(MaterialTheme.colorScheme.primary))
                 Text(
                     symbol.Varname,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(start = 10.dp).weight(1f),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
                 )
                 if (table.isModified) StatusPill("Zmieniona", WarnAmber)
             }
@@ -258,7 +257,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                     if (symbol.CodeBlock != 0) "blok ${symbol.CodeBlock}" else "",
                 ) + (if (table.zAxisName.isNotBlank()) "   ${table.zAxisName}" else ""),
                 style = TechStyle,
-                modifier = Modifier.padding(start = 13.dp, top = 2.dp),
+                modifier = Modifier.padding(top = 2.dp),
             )
             if (logFrames.isNotEmpty()) {
                 val f = logFrames.first()
@@ -273,7 +272,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                         (f.label?.let { "   $it" } ?: ""),
                     style = TechStyle,
                     color = if (xc == null || yc == null) WarnAmber else Live,
-                    modifier = Modifier.padding(start = 13.dp, top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
             val lp = livePoint
@@ -286,12 +285,10 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                     ),
                     style = TechStyle,
                     color = Live,
-                    modifier = Modifier.padding(start = 13.dp, top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
-        EditorHairline()
-
         // ---------------- siatka
         Box(Modifier.weight(1f).fillMaxWidth()) {
             MapGrid(
@@ -310,14 +307,13 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             )
         }
 
-        EditorHairline()
-
         // ---------------- pasek operacji
         Column(
             Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text(
                 if (selection.isEmpty)
@@ -362,7 +358,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 AssistChip(onClick = { if (edit.redo()) opsVersion++ }, label = { ChipLabel("ponów") })
                 AssistChip(onClick = { edit.revertAll(); opsVersion++ }, label = { ChipLabel("przywróć") })
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrimaryButton(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
                 // Jedno dotknięcie: połącz ze sterownikiem i pokaż bieżące wartości na tej mapie.
                 if (trace.isAvailable) {
@@ -423,12 +419,6 @@ private fun OpLabel(text: String) {
 @Composable
 private fun ChipLabel(text: String) {
     Text(text, style = MaterialTheme.typography.labelMedium)
-}
-
-/** Włosowa linia nad i pod siatką — tylko tam, gdzie naprawdę rozdziela treść. */
-@Composable
-private fun EditorHairline() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
 }
 
 /** Nazwa widoku wartości: „łatwy" to skalowana wartość fizyczna, dec/hex to surowy bajt. */
@@ -520,7 +510,7 @@ private fun MapGrid(
     val selected = remember(selection, version) { selection.cells.map { it.row to it.col }.toHashSet() }
     val trail = remember(trailCells) { trailCells.toHashSet() }
 
-    val headerBg = MaterialTheme.colorScheme.surfaceVariant
+    val headerBg = MaterialTheme.colorScheme.background
     val headerFg = MaterialTheme.colorScheme.onSurfaceVariant
     val liveHeaderBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val emptyCellBg = MaterialTheme.colorScheme.surface

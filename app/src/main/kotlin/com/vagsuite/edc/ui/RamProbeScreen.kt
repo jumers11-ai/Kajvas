@@ -63,10 +63,7 @@ fun RamProbeScreen(state: AppState) {
     val address = addressText.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)
         ?.takeIf { it in 0..0xFFFF }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader("Próba zapisu do pamięci", "Czy ten sterownik w ogóle pozwala pisać do RAM-u")
 
         SectionCard("Co to sprawdza", accent = WarnAmber) {

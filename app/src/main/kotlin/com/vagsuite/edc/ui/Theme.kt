@@ -2,12 +2,14 @@ package com.vagsuite.edc.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -142,6 +144,7 @@ private val AppShapes = Shapes(
 
 private val AppTypography = Typography(
     headlineMedium = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 34.sp),
+    headlineSmall = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp),
     // nagłówek ekranu
     titleLarge = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp),
     // tytuł karty
@@ -177,8 +180,10 @@ fun VagTheme(content: @Composable () -> Unit) {
         colorScheme = if (dark) DarkScheme else LightScheme,
         shapes = AppShapes,
         typography = AppTypography,
-        content = content,
-    )
+    ) {
+        // Domyślne 48 dp rozpycha rzędy plakietek; 42 dp nadal wygodnie trafia się palcem.
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 42.dp, content = content)
+    }
 }
 
 /**

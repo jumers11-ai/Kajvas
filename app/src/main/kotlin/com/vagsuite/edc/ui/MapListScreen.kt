@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -235,9 +236,16 @@ fun MapListScreen(state: AppState) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        AppIconView(
+                            AppIcon.Chevron,
+                            MaterialTheme.colorScheme.primary,
+                            Modifier.rotate(if (isOpen) 90f else 0f),
+                            size = 18.dp,
+                        )
                         Text(
-                            (if (isOpen) "▾ " else "▸ ") + group.category,
+                            group.category,
                             style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f).padding(start = 10.dp),
                         )
                         Text("${group.count}", style = NumberStyle, color = Muted)
                     }

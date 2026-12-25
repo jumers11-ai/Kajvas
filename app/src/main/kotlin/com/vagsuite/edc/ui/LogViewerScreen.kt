@@ -163,7 +163,7 @@ fun LogViewerScreen(state: AppState, onPick: () -> Unit) {
 
     LaunchedEffect(traceOn) { LogTrace.enabled = traceOn }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
 
         val current = log
         if (current == null) {

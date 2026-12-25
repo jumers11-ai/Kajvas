@@ -117,24 +117,8 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             NavTile(AppIcon.Obd, "OBD-II", Modifier.weight(1f)) { state.goRoot(Screen.Obd) }
         }
 
-        InterfaceCard(state, busy = LiveBus.running)
-
-        if (!state.interfaceKind.rawKLine) {
-            SectionCard("Ten ekran wymaga kabla KKL", accent = WarnAmber) {
-                Text(
-                    "Wybrany jest ${state.interfaceKind.label} — interpreter OBD-II. Bloki pomiarowe VAG-a, " +
-                        "pamięć błędów sterowników, adaptacje i wsad potrzebują kabla przepuszczającego surowe " +
-                        "bajty K-line. Generyczne dane i kody P są na ekranie OBD-II.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                SoftButton(
-                    onClick = { state.goRoot(Screen.Obd) },
-                    modifier = Modifier.padding(top = 8.dp),
-                ) { Text("Przejdź do OBD-II", style = MaterialTheme.typography.labelLarge) }
-            }
-        }
-
-        ModuleCard(state)
+        // W trakcie odczytu interfejsu ani sterownika nie da się zmienić, więc te karty ustępują miejsca pomiarom.
+        if (!LiveBus.running) LiveSetupCards(state)
 
         if (state.basicSetting && LiveBus.running) {
             SectionCard("Tryb podstawowy pracuje", accent = FailRed) {
@@ -186,7 +170,7 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
                     }
                 }
             }
-            if (devices.isEmpty()) {
+            if (devices.isEmpty() && !state.simulation) {
                 Text(
                     "Nie znaleziono przejściówki USB-szeregowej. Podłącz kabel KKL do telefonu przez " +
                         "przejściówkę USB-OTG; przy pierwszym podłączeniu Android poprosi o uprawnienie.",
@@ -452,6 +436,8 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             }
         }
 
+        if (LiveBus.running) LiveSetupCards(state)
+
         // ---------------- the log
         SectionCard("Log") {
             if (state.log.isEmpty()) {
@@ -523,6 +509,29 @@ fun LiveScreen(state: AppState, onSaveCsv: (ByteArray, String) -> Unit) {
             },
         )
     }
+}
+
+/** Czym i z czym się łączymy: interfejs oraz sterownik. */
+@Composable
+private fun LiveSetupCards(state: AppState) {
+    InterfaceCard(state, busy = LiveBus.running)
+
+    if (!state.interfaceKind.rawKLine) {
+        SectionCard("Ten ekran wymaga kabla KKL", accent = WarnAmber) {
+            Text(
+                "Wybrany jest ${state.interfaceKind.label} — interpreter OBD-II. Bloki pomiarowe VAG-a, " +
+                    "pamięć błędów sterowników, adaptacje i wsad potrzebują kabla przepuszczającego surowe " +
+                    "bajty K-line. Generyczne dane i kody P są na ekranie OBD-II.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            SoftButton(
+                onClick = { state.goRoot(Screen.Obd) },
+                modifier = Modifier.padding(top = 8.dp),
+            ) { Text("Przejdź do OBD-II", style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+
+    ModuleCard(state)
 }
 
 /** Refreshes the adapter list once when the screen appears. */

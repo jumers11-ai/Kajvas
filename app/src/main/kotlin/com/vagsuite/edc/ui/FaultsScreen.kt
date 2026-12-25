@@ -93,7 +93,7 @@ fun FaultsScreen(state: AppState, onImportLabels: () -> Unit = {}) {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader(
             "Pamięć błędów",
             "Sterownik " + moduleLabelPl(state.moduleAddress),

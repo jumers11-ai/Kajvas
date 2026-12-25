@@ -56,7 +56,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
 
         SectionCard(if (session == null) "Zacznij od wsadu" else "Wsad sterownika") {
             if (session == null) {
-                MapSurface(null, Modifier.padding(vertical = 6.dp), height = 200.dp)
+                MapSurface(null, Modifier.padding(vertical = 6.dp), height = 180.dp)
                 Text(
                     "Otwórz plik .bin ze sterownika EDC15 albo EDC16. Aplikacja znajdzie w nim mapy, sprawdzi sumy " +
                         "kontrolne i pozwoli je edytować. Wsad możesz też odczytać wprost z auta.",
@@ -100,7 +100,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PrimaryButton(onClick = onOpen) { Text("Otwórz…", style = MaterialTheme.typography.labelLarge) }
+                    SoftButton(onClick = onOpen) { Text("Otwórz…", style = MaterialTheme.typography.labelLarge) }
                     PrimaryButton(
                         onClick = { onSaveAs(session.image.copyOf(), suggestSaveName(session.name)) },
                     ) { Text("Zapisz jako…", style = MaterialTheme.typography.labelLarge) }
@@ -168,7 +168,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PrimaryButton(enabled = session.supportsChecksumFix, onClick = {
+                    SoftButton(enabled = session.supportsChecksumFix, onClick = {
                         state.runJob("Sprawdzanie sum kontrolnych…") {
                             val r = withContext(Dispatchers.Default) { session.verifyChecksums() }
                             checksum = r
@@ -223,7 +223,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                         }
                     }) { Text("Sprawdź szybką diagnostykę", style = MaterialTheme.typography.labelLarge) }
 
-                    PrimaryButton(onClick = {
+                    SoftButton(onClick = {
                         state.runJob("Nakładanie łatki szybkiej diagnostyki…") {
                             val vars = withContext(Dispatchers.Default) { loadFastDiagVars() }
                             val plan = withContext(Dispatchers.Default) {
@@ -272,7 +272,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                         }
                     }) { Text("Usuń szybką diagnostykę", style = MaterialTheme.typography.labelLarge) }
 
-                    PrimaryButton(onClick = {
+                    SoftButton(onClick = {
                         state.runJob("Sprawdzanie map gorącego startu…") {
                             val preview = withContext(Dispatchers.Default) {
                                 HotStartFix.apply(session.image.copyOf(), session.parse.symbols)

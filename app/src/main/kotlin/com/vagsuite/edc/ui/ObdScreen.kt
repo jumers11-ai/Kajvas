@@ -44,10 +44,7 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
     val running = ObdBus.running
     var showAll by remember { mutableStateOf(false) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader("OBD-II", "Dane i kody usterek zgodne z normą, dowolna marka") {
             if (running) StatusPill("połączono", Live) else StatusPill("rozłączono", Muted)
         }

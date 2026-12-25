@@ -81,7 +81,7 @@ fun OutputTestScreen(state: AppState) {
     val connected = session != null
     val busyElsewhere = LiveBus.running || state.adaptSession != null || state.liveReader != null
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader("Testy wyjść", "Sterownik: $label")
 
         SectionCard("Zanim zaczniesz", accent = WarnAmber) {

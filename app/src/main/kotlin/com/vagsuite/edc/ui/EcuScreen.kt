@@ -557,12 +557,11 @@ fun EcuScreen(state: AppState, onSaveDump: (ByteArray, String) -> Unit) {
         FlashStatus.Normal -> MaterialTheme.colorScheme.onSurface
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
 
         ScreenHeader(
             "Sterownik silnika",
-            "Odczyt i zapis wsadu przez kabel KKL: EDC15 i Bosch ME7 — zawsze sterownik 01, niezależnie od " +
-                "wyboru sterownika do diagnostyki",
+            "Odczyt i zapis wsadu EDC15 i ME7 — zawsze pod adresem 01",
         ) {
             // Stan zadania jednym rzutem oka, także gdy treść jest przewinięta poza pasek postępu.
             StatusPill(ecuStateLabel(j.running, j.isWrite, j.statusKind), statusColor)

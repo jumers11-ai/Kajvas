@@ -66,10 +66,7 @@ fun AdaptationScreen(state: AppState) {
     val testedHere = if (channel != null && AdaptBus.channel == channel) AdaptBus.tested else AdaptBus.NONE
     val canWrite = running && channel != null && newValue != null && storedHere != AdaptBus.NONE
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
         ScreenHeader(
             "Adaptacje",
             "Sterownik " + moduleLabelPl(state.moduleAddress),

@@ -58,7 +58,7 @@ fun ToolsScreen(state: AppState) {
     val session = state.session
     val rev = state.revision     // read so every tool recomputes after an edit
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
 
         ScreenHeader("Narzędzia", "Kalkulatory, dekoder VIN i podglądy")
 
