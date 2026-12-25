@@ -54,7 +54,7 @@ val Mono = FontFamily(
  * Czy obowiązuje wariant ciemny. Ustawia to [VagTheme]; czytają kolory stanu poniżej, bo są używane także poza
  * funkcjami @Composable (np. wybór koloru według wyniku sum), a na jasnym tle muszą być ciemniejsze.
  */
-private var darkPalette by mutableStateOf(true)
+internal var darkPalette by mutableStateOf(true)
 
 private val Amber = Color(0xFFFFB224)
 

@@ -60,8 +60,7 @@ private val LightPalette = listOf(
     Color(0xFFAD3F6B),
 )
 
-@Composable
-fun chartColor(index: Int): Color = (if (isDark()) DarkPalette else LightPalette).let { it[index.mod(it.size)] }
+fun chartColor(index: Int): Color = (if (darkPalette) DarkPalette else LightPalette).let { it[index.mod(it.size)] }
 
 /**
  * Multi-channel line chart. Every curve is scaled to its own min..max so that rpm, boost and temperature can share
