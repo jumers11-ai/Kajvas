@@ -3,15 +3,14 @@ package com.vagsuite.edc.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,25 +54,40 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
             },
         )
 
-        SectionCard("Wsad sterownika") {
+        SectionCard(if (session == null) "Zacznij od wsadu" else "Wsad sterownika") {
             if (session == null) {
+                MapSurface(null, Modifier.padding(vertical = 6.dp), height = 200.dp)
                 Text(
-                    "Nie otwarto pliku. Otwórz wsad EDC15P o rozmiarze 512 kB (.bin) albo odczytaj go ze " +
-                        "sterownika na ekranie sterownika.",
+                    "Otwórz plik .bin ze sterownika EDC15 albo EDC16. Aplikacja znajdzie w nim mapy, sprawdzi sumy " +
+                        "kontrolne i pozwoli je edytować. Wsad możesz też odczytać wprost z auta.",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(onClick = onOpen, modifier = Modifier.padding(top = 10.dp)) {
-                    Text("Otwórz wsad…", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PrimaryButton(onClick = onOpen) {
+                        Text("Otwórz wsad…", style = MaterialTheme.typography.labelLarge)
+                    }
+                    SoftButton(onClick = { state.goRoot(Screen.Ecu) }) {
+                        Text("Odczytaj ze sterownika", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             } else {
-                KeyValue("Plik", session.name, mono = false)
-                KeyValue("Rozmiar", "%d B (0x%X)".format(session.info.size, session.info.size))
+                val surface = remember(session, rev) { surfaceOf(session) }
+                if (surface != null) MapSurface(surface, Modifier.padding(bottom = 12.dp))
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatTile(session.parse.symbols.size.toString(), "mapy", Modifier.weight(1f))
+                    StatTile(session.parse.codeBlocks.size.toString(), "bloki kodu", Modifier.weight(1f))
+                    StatTile("${session.info.size / 1024}", "kB", Modifier.weight(1f))
+                }
                 KeyValue("Numer Bosch", session.info.boschNumber.ifBlank { "–" })
                 KeyValue("Numer części", session.info.partnumber.ifBlank { "–" })
-                KeyValue("Numer oprogramowania", session.info.softwareNumber.ifBlank { "–" })
-                KeyValue("Znalezione mapy", session.parse.symbols.size.toString())
-                KeyValue("Bloki kodu", session.parse.codeBlocks.size.toString())
-                KeyValue("Zmieniony", if (session.isModified) "tak" else "nie", mono = false)
+                KeyValue("Oprogramowanie", session.info.softwareNumber.ifBlank { "–" })
                 if (session.info.info.isNotBlank()) {
                     // Opis z nagłówka wsadu — zostaje tak, jak zapisał go Bosch.
                     Text(
@@ -86,23 +100,23 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(onClick = onOpen) { Text("Otwórz…", style = MaterialTheme.typography.labelLarge) }
-                    Button(
+                    PrimaryButton(onClick = onOpen) { Text("Otwórz…", style = MaterialTheme.typography.labelLarge) }
+                    PrimaryButton(
                         onClick = { onSaveAs(session.image.copyOf(), suggestSaveName(session.name)) },
                     ) { Text("Zapisz jako…", style = MaterialTheme.typography.labelLarge) }
-                    OutlinedButton(onClick = { state.go(Screen.MapList) }) {
+                    SoftButton(onClick = { state.go(Screen.MapList) }) {
                         Text("Mapy", style = MaterialTheme.typography.labelLarge)
                     }
-                    OutlinedButton(onClick = { state.go(Screen.Hex(0)) }) {
+                    SoftButton(onClick = { state.go(Screen.Hex(0)) }) {
                         Text("Hex", style = MaterialTheme.typography.labelLarge)
                     }
-                    OutlinedButton(enabled = session.canUndo, onClick = { state.undo() }) {
+                    SoftButton(enabled = session.canUndo, onClick = { state.undo() }) {
                         Text(
                             "Cofnij" + (session.undoLabel?.let { ": $it" } ?: ""),
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }
-                    OutlinedButton(enabled = session.canRedo, onClick = { state.redo() }) {
+                    SoftButton(enabled = session.canRedo, onClick = { state.redo() }) {
                         Text("Ponów", style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -123,7 +137,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                OutlinedButton(
+                SoftButton(
                     onClick = { state.goRoot(Screen.Edc16) },
                     modifier = Modifier.padding(top = 8.dp),
                 ) { Text("Mapy EDC16", style = MaterialTheme.typography.labelLarge) }
@@ -154,13 +168,13 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(enabled = session.supportsChecksumFix, onClick = {
+                    PrimaryButton(enabled = session.supportsChecksumFix, onClick = {
                         state.runJob("Sprawdzanie sum kontrolnych…") {
                             val r = withContext(Dispatchers.Default) { session.verifyChecksums() }
                             checksum = r
                         }
                     }) { Text("Sprawdź", style = MaterialTheme.typography.labelLarge) }
-                    Button(enabled = session.supportsChecksumFix, onClick = {
+                    PrimaryButton(enabled = session.supportsChecksumFix, onClick = {
                         state.runJob("Poprawianie sum kontrolnych…") {
                             val r = withContext(Dispatchers.Default) { session.fixChecksums("Poprawa sum kontrolnych") }
                             checksum = r
@@ -202,14 +216,14 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(onClick = {
+                    SoftButton(onClick = {
                         state.runJob("Sprawdzanie zgodności…") {
                             val r = withContext(Dispatchers.Default) { FastDiagPatch.checkCompatibility(session.image) }
                             dialog = Triple("Łatka szybkiej diagnostyki", r.message, null)
                         }
                     }) { Text("Sprawdź szybką diagnostykę", style = MaterialTheme.typography.labelLarge) }
 
-                    Button(onClick = {
+                    PrimaryButton(onClick = {
                         state.runJob("Nakładanie łatki szybkiej diagnostyki…") {
                             val vars = withContext(Dispatchers.Default) { loadFastDiagVars() }
                             val plan = withContext(Dispatchers.Default) {
@@ -236,7 +250,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                         }
                     }) { Text("Nałóż szybką diagnostykę", style = MaterialTheme.typography.labelLarge) }
 
-                    OutlinedButton(onClick = {
+                    SoftButton(onClick = {
                         state.runJob("Sprawdzanie łatki…") {
                             val plan = withContext(Dispatchers.Default) { FastDiagPatch.tryRemovalPlan(session.image, session.name) }
                             if (!plan.success) {
@@ -258,7 +272,7 @@ fun FileScreen(state: AppState, onOpen: () -> Unit, onSaveAs: (ByteArray, String
                         }
                     }) { Text("Usuń szybką diagnostykę", style = MaterialTheme.typography.labelLarge) }
 
-                    Button(onClick = {
+                    PrimaryButton(onClick = {
                         state.runJob("Sprawdzanie map gorącego startu…") {
                             val preview = withContext(Dispatchers.Default) {
                                 HotStartFix.apply(session.image.copyOf(), session.parse.symbols)

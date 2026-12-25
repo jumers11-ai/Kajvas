@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -128,11 +126,11 @@ fun Edc16Screen(state: AppState, onImportDefs: () -> Unit) {
                 modifier = Modifier.padding(top = 6.dp),
             )
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onImportDefs) {
+                PrimaryButton(onClick = onImportDefs) {
                     Text("Wczytaj definicje", style = MaterialTheme.typography.labelLarge)
                 }
                 if (state.mapDefCount > 0) {
-                    OutlinedButton(onClick = { state.clearImportedMaps() }) {
+                    SoftButton(onClick = { state.clearImportedMaps() }) {
                         Text("Usuń wczytane", style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -182,7 +180,7 @@ fun Edc16Screen(state: AppState, onImportDefs: () -> Unit) {
                 )
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PrimaryButton(
                     enabled = state.busy == null,
                     onClick = {
                         state.runJob("Szukanie kształtów map…") {
@@ -198,7 +196,7 @@ fun Edc16Screen(state: AppState, onImportDefs: () -> Unit) {
                     },
                 ) { Text("Szukaj", style = MaterialTheme.typography.labelLarge) }
                 if (candidates.isNotEmpty()) {
-                    OutlinedButton(
+                    SoftButton(
                         onClick = {
                             val n = state.addFoundMaps(candidates.map { it.toDefinition() })
                             state.toast = "Dodano " + n + " do listy map."
@@ -245,10 +243,10 @@ fun Edc16Screen(state: AppState, onImportDefs: () -> Unit) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { state.goRoot(Screen.MapList) }) {
+            SoftButton(onClick = { state.goRoot(Screen.MapList) }) {
                 Text("Lista map", style = MaterialTheme.typography.labelLarge)
             }
-            OutlinedButton(onClick = { state.goRoot(Screen.Files) }) {
+            SoftButton(onClick = { state.goRoot(Screen.Files) }) {
                 Text("Pliki", style = MaterialTheme.typography.labelLarge)
             }
         }

@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -152,7 +150,7 @@ fun RamProbeScreen(state: AppState) {
                     "Na kablu może być tylko jedna sesja.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                OutlinedButton(
+                SoftButton(
                     onClick = { LiveSession.stop(state) },
                     modifier = Modifier.padding(top = 8.dp),
                 ) { Text("Zatrzymaj odczyt", style = MaterialTheme.typography.labelLarge) }
@@ -187,7 +185,7 @@ fun RamProbeScreen(state: AppState) {
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            OutlinedButton(
+            SoftButton(
                 enabled = !LiveBus.running && state.busy == null && state.interfaceKind.rawKLine &&
                     (!useLogin || login != null),
                 onClick = {
@@ -226,14 +224,14 @@ fun RamProbeScreen(state: AppState) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(
+            PrimaryButton(
                 enabled = address != null && !LiveBus.running && state.busy == null &&
                     state.interfaceKind.rawKLine,
                 onClick = {
                     result = null
                     scan = null
                     problem = null
-                    val at = address ?: return@Button
+                    val at = address ?: return@PrimaryButton
                     state.runJob("Próba zapisu do pamięci…") {
                         val outcome = withContext(Dispatchers.IO) {
                             try {
@@ -274,7 +272,7 @@ fun RamProbeScreen(state: AppState) {
                 },
             ) { Text("Sprawdź", style = MaterialTheme.typography.labelLarge) }
 
-            OutlinedButton(onClick = { state.go(Screen.Tools) }) {
+            SoftButton(onClick = { state.go(Screen.Tools) }) {
                 Text("Narzędzia", style = MaterialTheme.typography.labelLarge)
             }
         }

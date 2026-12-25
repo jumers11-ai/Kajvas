@@ -19,13 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -331,15 +330,15 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
             // Etykiety operacji są celowo krótkie, żeby cały pasek mieścił się w jednym–dwóch wierszach na 360 dp.
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val on = !selection.isEmpty
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Add }) { OpLabel("+ / −") }
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Percent }) { OpLabel("× %") }
-                OutlinedButton(enabled = on, onClick = { dialog = EditDialog.Set }) { OpLabel("Ustaw") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, 1.0)) }) { OpLabel("+1") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, -1.0)) }) { OpLabel("−1") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothLinear(selection)) }) { OpLabel("Wygładź") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.smoothProportional(selection)) }) { OpLabel("Wygładź %") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setZero(it, selection) }) }) { OpLabel("0") }
-                OutlinedButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setMaximum(it, selection) }) }) { OpLabel("max") }
+                SoftButton(enabled = on, onClick = { dialog = EditDialog.Add }) { OpLabel("+ / −") }
+                SoftButton(enabled = on, onClick = { dialog = EditDialog.Percent }) { OpLabel("× %") }
+                SoftButton(enabled = on, onClick = { dialog = EditDialog.Set }) { OpLabel("Ustaw") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, 1.0)) }) { OpLabel("+1") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.execute(selection, ToolbarOp.Addition, -1.0)) }) { OpLabel("−1") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.smoothLinear(selection)) }) { OpLabel("Wygładź") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.smoothProportional(selection)) }) { OpLabel("Wygładź %") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setZero(it, selection) }) }) { OpLabel("0") }
+                SoftButton(enabled = on, onClick = { applyResult(edit.edit { MapOps.setMaximum(it, selection) }) }) { OpLabel("max") }
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (vt in listOf(ViewType.Easy, ViewType.Decimal, ViewType.Hexadecimal)) {
@@ -364,20 +363,20 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 AssistChip(onClick = { edit.revertAll(); opsVersion++ }, label = { ChipLabel("przywróć") })
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
+                PrimaryButton(enabled = table.isModified, onClick = { saveToImage() }) { OpLabel("Zapisz do wsadu") }
                 // Jedno dotknięcie: połącz ze sterownikiem i pokaż bieżące wartości na tej mapie.
                 if (trace.isAvailable) {
                     if (LiveBus.running) {
-                        OutlinedButton(onClick = { traceNow() }) { OpLabel("Zatrzymaj ślad") }
+                        SoftButton(onClick = { traceNow() }) { OpLabel("Zatrzymaj ślad") }
                     } else {
-                        Button(
+                        PrimaryButton(
                             onClick = { traceNow() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Live, contentColor = Color(0xFF00242E)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Live, contentColor = MaterialTheme.colorScheme.onSecondary),
                         ) { OpLabel("Śledź teraz") }
                     }
                 }
-                OutlinedButton(onClick = { state.back() }) { OpLabel("Wstecz") }
-                OutlinedButton(onClick = {
+                SoftButton(onClick = { state.back() }) { OpLabel("Wstecz") }
+                SoftButton(onClick = {
                     state.go(com.vagsuite.edc.Screen.Hex(table.address))
                 }) { OpLabel("Hex tutaj") }
             }
@@ -523,9 +522,9 @@ private fun MapGrid(
 
     val headerBg = MaterialTheme.colorScheme.surfaceVariant
     val headerFg = MaterialTheme.colorScheme.onSurfaceVariant
-    val liveHeaderBg = Amber.copy(alpha = 0.22f)
+    val liveHeaderBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val emptyCellBg = MaterialTheme.colorScheme.surface
-    val gridLine = MaterialTheme.colorScheme.outline
+    val cellShape = RoundedCornerShape(6.dp)
 
     Column(Modifier.fillMaxSize()) {
         // nagłówki kolumn (oś X podglądu) — nazwa osi z parsera, liczby monospace
@@ -623,17 +622,18 @@ private fun MapGrid(
                                 Box(
                                     Modifier
                                         .size(cellW, cellH)
-                                        .background(base)
+                                        .padding(1.dp)
+                                        .background(base, cellShape)
                                         // Komórka, do której dotarł nagrany log, jest podbarwiona cyjanem, żeby
                                         // obszar faktycznie używany przez silnik było widać na pierwszy rzut oka.
-                                        .then(if (onLogPath) Modifier.background(Live.copy(alpha = 0.20f)) else Modifier)
+                                        .then(if (onLogPath) Modifier.background(Live.copy(alpha = 0.20f), cellShape) else Modifier)
                                         .then(
                                             when {
-                                                isTrace -> Modifier.border(2.dp, Color.White)
-                                                isLogCursor -> Modifier.border(2.dp, Live)
-                                                isSel -> Modifier.border(2.dp, SelectionBlue)
-                                                inTrail -> Modifier.border(1.dp, Color.White.copy(alpha = 0.53f))
-                                                else -> Modifier.border(1.dp, gridLine.copy(alpha = 0.35f))
+                                                isTrace -> Modifier.border(2.5.dp, Color.White, cellShape)
+                                                isLogCursor -> Modifier.border(2.5.dp, Live, cellShape)
+                                                isSel -> Modifier.border(2.5.dp, SelectionBlue, cellShape)
+                                                inTrail -> Modifier.border(1.dp, Color.White.copy(alpha = 0.53f), cellShape)
+                                                else -> Modifier
                                             },
                                         ),
                                     contentAlignment = Alignment.Center,
@@ -642,7 +642,9 @@ private fun MapGrid(
                                         Text(
                                             table.cellText(r, c, viewType) ?: "",
                                             style = CellNumberStyle,
-                                            color = Color.White,
+                                            // Na żółtych i zielonych komórkach biała cyfra ginęła.
+                                            color = if (0.30f * base.red + 0.59f * base.green + 0.11f * base.blue > 0.52f)
+                                                Color(0xFF10151A) else Color.White,
                                             textAlign = TextAlign.Center,
                                         )
                                     }

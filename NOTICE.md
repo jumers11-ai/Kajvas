@@ -11,7 +11,7 @@ przechodzi na całość.
 | Protokół KW1281, bloki identyfikacji i pamięci błędów, adaptacje, ścieżka wsadu EDC15 i EDC16, adaptacje EDC16 po KWP2000 | [kw1281test](https://github.com/gmenounos/kw1281test), Greg Menounos | MIT |
 | Ścieżka wsadu Bosch ME7 po KWP2000 — sesje, przesyłanie, sekwencja zamykająca, układy sektorów pamięci | [NefMoto Open Source ME7 ECU Flasher](https://github.com/NefMoto/NefMotoOpenSource), Nefarious Motorsports Inc | GPL-3 |
 | Edytor map, wykrywanie map i sum kontrolnych EDC15P, łatki, kalkulatory | VAGEDCSuitePlus (kod źródłowy dostarczony przez użytkownika) | — |
-| Kroje pisma Barlow Condensed i JetBrains Mono | Google Fonts / JetBrains | SIL Open Font License 1.1 |
+| Kroje pisma Barlow, Saira Semi Condensed i JetBrains Mono | Google Fonts / JetBrains | SIL Open Font License 1.1 |
 
 Teksty licencji krojów pisma są w `app/src/main/assets/licenses/`.
 

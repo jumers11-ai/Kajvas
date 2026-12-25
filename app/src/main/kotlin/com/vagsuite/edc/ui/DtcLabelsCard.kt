@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,12 +31,10 @@ fun DtcLabelsCard(state: AppState, onImport: () -> Unit) {
                 Text(state.dtcLabelsName, style = TechStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            Text(
+            Hint(
                 "Pięciocyfrowe kody VAG-a (np. 00561) i kody producenta (P1…) nie mają opisów w aplikacji — " +
                     "ich źródłem jest baza oprogramowania diagnostycznego, której nie wolno tu powielać, a " +
                     "wymyślony opis usterki jest gorszy niż jego brak. Możesz wczytać własną listę.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 "Format: jedna linia na kod, kod i opis rozdzielone średnikiem, przecinkiem, tabulatorem, " +
@@ -53,7 +50,7 @@ fun DtcLabelsCard(state: AppState, onImport: () -> Unit) {
             )
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = onImport) {
+            SoftButton(onClick = onImport) {
                 Text(
                     if (state.dtcLabels.size > 0) "Wczytaj inny plik" else "Wczytaj plik z opisami",
                     style = MaterialTheme.typography.labelLarge,

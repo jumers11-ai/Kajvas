@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -53,18 +51,16 @@ fun InterfaceCard(state: AppState, busy: Boolean = false) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(kind.label, style = MaterialTheme.typography.titleMedium)
-                Text(
+                Hint(
                     if (kind.rawKLine)
                         "Bloki pomiarowe VAG-a, pamięć błędów sterowników, adaptacje, tryb podstawowy, odczyt i " +
                             "zapis wsadu."
                     else
                         "Generyczne OBD-II: dane na żywo i kody P. Funkcje VAG-a wymagają kabla KKL — ten " +
                             "interfejs sam prowadzi protokół i nie udostępnia pojedynczych bajtów K-line.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedButton(enabled = !busy, onClick = { expanded = !expanded }) {
+            SoftButton(enabled = !busy, onClick = { expanded = !expanded }) {
                 Text(if (expanded) "Zwiń" else "Zmień…", style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -98,14 +94,12 @@ fun InterfaceCard(state: AppState, busy: Boolean = false) {
                     modifier = Modifier.padding(start = 10.dp),
                 )
             }
-            OutlinedButton(enabled = !busy, onClick = { state.resetSimulation() }, modifier = Modifier.padding(top = 6.dp)) {
+            SoftButton(enabled = !busy, onClick = { state.resetSimulation() }, modifier = Modifier.padding(top = 6.dp)) {
                 Text("Przywróć stan modułów", style = MaterialTheme.typography.labelLarge)
             }
-            Text(
+            Hint(
                 "Błędy, adaptacje i wartości są wymyślone; zapamiętują się między połączeniami, aż do przywrócenia. " +
                     "Nie ma w symulacji odczytu ani zapisu wsadu, a kodowania aplikacja jeszcze nie ma.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
@@ -294,11 +288,11 @@ private fun BluetoothPicker(state: AppState, busy: Boolean, le: Boolean) {
                 color = WarnAmber,
             )
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !busy, onClick = { launcher.launch(permission) }) {
+                PrimaryButton(enabled = !busy, onClick = { launcher.launch(permission) }) {
                     Text("Przyznaj dostęp", style = MaterialTheme.typography.labelLarge)
                 }
                 if (denied) {
-                    OutlinedButton(onClick = { openAppSettings(context) }) {
+                    SoftButton(onClick = { openAppSettings(context) }) {
                         Text("Otwórz ustawienia", style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -318,7 +312,7 @@ private fun BluetoothPicker(state: AppState, busy: Boolean, le: Boolean) {
         if (problem != null) {
             Text(problem, style = MaterialTheme.typography.bodyMedium, color = WarnAmber)
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { refresh++ }) {
+                SoftButton(onClick = { refresh++ }) {
                     Text("Sprawdź ponownie", style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -338,7 +332,7 @@ private fun BluetoothPicker(state: AppState, busy: Boolean, le: Boolean) {
                 color = Muted,
                 modifier = Modifier.padding(top = 6.dp),
             )
-            OutlinedButton(onClick = { refresh++ }, modifier = Modifier.padding(top = 6.dp)) {
+            SoftButton(onClick = { refresh++ }, modifier = Modifier.padding(top = 6.dp)) {
                 Text("Odśwież listę", style = MaterialTheme.typography.labelLarge)
             }
         } else {
@@ -380,7 +374,7 @@ private fun BluetoothPicker(state: AppState, busy: Boolean, le: Boolean) {
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            OutlinedButton(onClick = { refresh++ }, modifier = Modifier.padding(top = 6.dp)) {
+            SoftButton(onClick = { refresh++ }, modifier = Modifier.padding(top = 6.dp)) {
                 Text("Odśwież listę", style = MaterialTheme.typography.labelLarge)
             }
         }

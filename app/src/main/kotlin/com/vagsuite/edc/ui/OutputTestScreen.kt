@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -117,7 +115,7 @@ fun OutputTestScreen(state: AppState) {
                 )
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PrimaryButton(
                     enabled = confirmed && !connected && !busyElsewhere && state.busy == null &&
                         state.rawKLineProblem("Testy wyjść") == null,
                     onClick = {
@@ -170,7 +168,7 @@ fun OutputTestScreen(state: AppState) {
                         }
                     },
                 ) { Text("Połącz", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(
+                SoftButton(
                     enabled = connected,
                     onClick = { session?.Stop(); status = "Zamykanie…" },
                 ) { Text("Zakończ test", style = MaterialTheme.typography.labelLarge) }
@@ -198,11 +196,11 @@ fun OutputTestScreen(state: AppState) {
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (kwpMode && shownStep > 0 && finished == null) {
-                        Button(enabled = !shownActive, onClick = { session?.Activate() }) {
+                        PrimaryButton(enabled = !shownActive, onClick = { session?.Activate() }) {
                             Text("Włącz to wyjście", style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    OutlinedButton(
+                    SoftButton(
                         enabled = finished == null && (!kwpMode || shownStep == 0 || shownActive),
                         onClick = { session?.Next() },
                     ) {

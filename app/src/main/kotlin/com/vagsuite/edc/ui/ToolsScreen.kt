@@ -17,14 +17,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,14 +63,12 @@ fun ToolsScreen(state: AppState) {
         ScreenHeader("Narzędzia", "Kalkulatory, dekoder VIN i podglądy")
 
         SectionCard("Strojenie na żywo — pierwszy krok") {
-            Text(
+            Hint(
                 "Sprawdzenie, czy sterownik w ogóle przyjmuje zapis do pamięci. To pierwsza z trzech rzeczy, " +
                     "których wymaga strojenie na żywo; dwie pozostałe to miejsce w RAM-ie na mapę i łatka, " +
                     "która każe sterownikowi czytać ją z RAM-u zamiast z flasha.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(
+            SoftButton(
                 onClick = { state.goRoot(Screen.RamProbe) },
                 modifier = Modifier.padding(top = 8.dp),
             ) { Text("Próba zapisu do pamięci", style = MaterialTheme.typography.labelLarge) }
@@ -80,20 +76,18 @@ fun ToolsScreen(state: AppState) {
 
         SectionCard("Podglądy") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                SoftButton(
                     onClick = { state.go(Screen.Hex(0)) },
                     modifier = Modifier.heightIn(min = 40.dp),
                 ) { Text("Podgląd szesnastkowy", style = MaterialTheme.typography.labelLarge) }
-                OutlinedButton(
+                SoftButton(
                     onClick = { state.go(Screen.LogViewer) },
                     modifier = Modifier.heightIn(min = 40.dp),
                 ) { Text("Podgląd logu", style = MaterialTheme.typography.labelLarge) }
             }
-            Text(
+            Hint(
                 "Podgląd szesnastkowy pokazuje otwarty wsad od adresu 0x0. Podgląd logu otwiera logi bloków " +
                     "pomiarowych z VCDS (.CSV) własnym przyciskiem „Otwórz log…”.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -140,7 +134,7 @@ private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<Symbo
             style = MaterialTheme.typography.bodyMedium,
         )
         Box {
-            OutlinedButton(
+            SoftButton(
                 onClick = { open = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 40.dp),
             ) {
@@ -154,7 +148,7 @@ private fun ToolsEoiCard(state: AppState, image: ByteArray?, symbols: List<Symbo
                 )
             }
         }
-        Button(
+        PrimaryButton(
             onClick = {
                 // The grid is an interpolation over every cell of every duration map: CPU work, off the main thread.
                 state.runJob("Obliczanie EOI…") {
@@ -306,7 +300,7 @@ private fun ToolsExtrapolateCard(state: AppState) {
             )
         }
         Box {
-            OutlinedButton(
+            SoftButton(
                 onClick = { blocksOpen = true },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 40.dp),
             ) {
@@ -333,12 +327,10 @@ private fun ToolsExtrapolateCard(state: AppState) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Text(
+        Hint(
             "Mapy czasów wtrysku od 00 do 04 dostają oś dawki wtrysku rozszerzoną do wartości docelowej, " +
                 "z wartościami interpolowanymi poniżej fabrycznej górnej dawki i ekstrapolowanymi powyżej niej " +
                 "(jak eoi.py -x). Otwarty plik zostaje zmieniony; każda zmiana trafia do dziennika transakcji.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),
         )
 
@@ -381,7 +373,7 @@ private fun ToolsExtrapolateCard(state: AppState) {
             }
         }
 
-        Button(
+        PrimaryButton(
             onClick = {
                 state.runJob("Ekstrapolacja czasów wtrysku…") {
                     val results = ArrayList<DurationExtrapolator.MapResult>()
@@ -472,12 +464,10 @@ private fun ToolsHiddenMapsCard(state: AppState) {
         val ticked = remember { mutableStateListOf<String>().apply { addAll(state.hiddenMaps) } }
         val shown = HiddenMaps.filterCandidates(all, filter)
 
-        Text(
+        Hint(
             "Ukryte mapy pozostają wczytane — narzędzia i przyciski tuningu nadal z nich korzystają; są tylko " +
                 "pomijane na liście map. Nazwa bez członu „[codeblock …]” ukrywa mapę w każdym bloku kodu " +
                 "i w każdym pliku.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
             value = filter,
@@ -524,7 +514,7 @@ private fun ToolsHiddenMapsCard(state: AppState) {
             Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
+            PrimaryButton(
                 onClick = {
                     val result = HiddenMaps.applyEdit(state.hiddenMaps, ticked)
                     if (result == null) state.toast = "Ukryte mapy bez zmian."
@@ -532,11 +522,11 @@ private fun ToolsHiddenMapsCard(state: AppState) {
                 },
                 modifier = Modifier.heightIn(min = 40.dp),
             ) { Text("Zastosuj", style = MaterialTheme.typography.labelLarge) }
-            OutlinedButton(
+            SoftButton(
                 onClick = { ticked.clear(); ticked.addAll(state.hiddenMaps) },
                 modifier = Modifier.heightIn(min = 40.dp),
             ) { Text("Przywróć", style = MaterialTheme.typography.labelLarge) }
-            OutlinedButton(
+            SoftButton(
                 onClick = { ticked.clear() },
                 modifier = Modifier.heightIn(min = 40.dp),
             ) { Text("Odznacz wszystkie", style = MaterialTheme.typography.labelLarge) }

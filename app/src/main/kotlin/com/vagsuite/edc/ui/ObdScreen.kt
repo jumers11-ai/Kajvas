@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,7 +73,7 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
             ObdBus.vin?.let { KeyValue("VIN", it) }
             FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!running) {
-                    Button(
+                    PrimaryButton(
                         enabled = state.interfaceKind.interpreter && state.busy == null,
                         onClick = {
                             val problem = ObdRunner.start(state, context)
@@ -83,13 +81,13 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                         },
                     ) { Text("Połącz", style = MaterialTheme.typography.labelLarge) }
                 } else {
-                    Button(onClick = { ObdRunner.stop(state) }) {
+                    PrimaryButton(onClick = { ObdRunner.stop(state) }) {
                         Text("Rozłącz", style = MaterialTheme.typography.labelLarge)
                     }
-                    OutlinedButton(onClick = { ObdRunner.readDtcs() }) {
+                    SoftButton(onClick = { ObdRunner.readDtcs() }) {
                         Text("Odczytaj kody", style = MaterialTheme.typography.labelLarge)
                     }
-                    OutlinedButton(onClick = { ObdRunner.readVin() }) {
+                    SoftButton(onClick = { ObdRunner.readVin() }) {
                         Text("Odczytaj VIN", style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -122,7 +120,7 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                     }
                     val missing = values.count { it.value == null }
                     if (missing > 0) {
-                        OutlinedButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(top = 8.dp)) {
+                        SoftButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(top = 8.dp)) {
                             Text(
                                 if (showAll) "Ukryj nieodczytane ($missing)" else "Pokaż nieodczytane ($missing)",
                                 style = MaterialTheme.typography.labelLarge,
@@ -130,12 +128,10 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                         }
                     }
                 }
-                Text(
+                Hint(
                     "To są wielkości z normy OBD-II, wspólne dla wszystkich marek. Firmowych bloków VAG-a — " +
                         "dawki, ciśnienia w szynie, korekt wtryskiwaczy — nie ma tu dlatego, że nie ma ich w " +
                         "normie; te chodzą po KW1281 i wymagają kabla KKL.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 10.dp),
                 )
             }
@@ -194,11 +190,9 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
-                Text(
+                Hint(
                     "Kody OBD-II (P0101) to inny system numeracji niż pięciocyfrowe kody VAG-a (00561) z ekranu " +
                         "„Pamięć błędów”. Opisów słownych aplikacja nie dopisuje — tak samo jak tam.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -206,7 +200,7 @@ fun ObdScreen(state: AppState, onImportLabels: () -> Unit = {}) {
 
         DtcLabelsCard(state, onImportLabels)
 
-        OutlinedButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(top = 4.dp)) {
+        SoftButton(onClick = { state.go(Screen.Live) }, modifier = Modifier.padding(top = 4.dp)) {
             Text("Funkcje VAG-a (kabel KKL)", style = MaterialTheme.typography.labelLarge)
         }
     }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,11 +38,9 @@ fun VariantsCard(state: AppState) {
     SectionCard("Warianty zestawu map", trailing = {
         StatusPill("zapisane: ${variants.names.size}", MaterialTheme.colorScheme.primary)
     }) {
-        Text(
+        Hint(
             "Zapamiętaj stan wszystkich map pod nazwą (np. seryjny, eco, sport), przełączaj się między nimi i " +
                 "porównuj, co się różni. To warianty pliku — do samochodu trafia dopiero zapisany wsad.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -53,7 +50,7 @@ fun VariantsCard(state: AppState) {
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            OutlinedButton(
+            SoftButton(
                 enabled = name.isNotBlank(),
                 onClick = { message = state.captureVariant(name); if (message?.startsWith("Zapamiętano") == true) name = "" },
                 modifier = Modifier.padding(start = 8.dp),
@@ -69,14 +66,14 @@ fun VariantsCard(state: AppState) {
                 Text(n, style = MaterialTheme.typography.titleSmall)
                 Text("${v.bytes} B w ${v.regions.size} obszarach", style = TechStyle)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    OutlinedButton(onClick = { message = state.applyVariant(n) }) {
+                    SoftButton(onClick = { message = state.applyVariant(n) }) {
                         Text("Zastosuj", style = MaterialTheme.typography.labelLarge)
                     }
-                    OutlinedButton(onClick = {
+                    SoftButton(onClick = {
                         if (comparing == n) comparing = null
                         else { comparing = n; diff = variants.diff(n, null) }
                     }) { Text(if (comparing == n) "Ukryj" else "Różnice", style = MaterialTheme.typography.labelLarge) }
-                    OutlinedButton(onClick = { state.deleteVariant(n); if (comparing == n) comparing = null }) {
+                    SoftButton(onClick = { state.deleteVariant(n); if (comparing == n) comparing = null }) {
                         Text("Usuń", style = MaterialTheme.typography.labelLarge)
                     }
                 }

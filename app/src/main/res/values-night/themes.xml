@@ -1,8 +1,8 @@
 <resources>
     <!-- Wariant ciemny: grafit zgodny z Theme.kt, żeby przy starcie nie mignęła jasna plansza. -->
     <style name="Theme.VagEdc" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#0B0E11</item>
-        <item name="android:navigationBarColor">#0B0E11</item>
-        <item name="android:windowBackground">#0B0E11</item>
+        <item name="android:statusBarColor">#090C10</item>
+        <item name="android:navigationBarColor">#090C10</item>
+        <item name="android:windowBackground">#090C10</item>
     </style>
 </resources>

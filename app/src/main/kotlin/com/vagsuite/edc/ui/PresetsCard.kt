@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -34,14 +33,12 @@ fun PresetsCard(state: AppState, onPick: (channel: Int, value: Int) -> Unit) {
     val mine = state.presets.filter { it.address == state.moduleAddress }
 
     SectionCard("Presety (komfort, tempomat…)") {
-        Text(
+        Hint(
             "Preset to zapisany zestaw „kanał + wartość” dla tego sterownika, z Twojego pliku. Numery kanałów " +
                 "zależą od modelu i oprogramowania, więc aplikacja ich nie zgaduje. Wybranie presetu tylko " +
                 "wypełnia pola poniżej — wartość nadal przechodzi test i zapis z potwierdzeniem.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedButton(onClick = { launcher.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 8.dp)) {
+        SoftButton(onClick = { launcher.launch(arrayOf("*/*")) }, modifier = Modifier.padding(top = 8.dp)) {
             Text("Wczytaj plik z presetami", style = MaterialTheme.typography.labelLarge)
         }
         if (state.presetsMessage.isNotBlank()) {
@@ -55,7 +52,7 @@ fun PresetsCard(state: AppState, onPick: (channel: Int, value: Int) -> Unit) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Text(p.name, style = MaterialTheme.typography.titleSmall)
                 Text("kanał ${p.channel} → ${p.value}" + if (p.note.isNotBlank()) "  ·  ${p.note}" else "", style = TechStyle)
-                OutlinedButton(onClick = { onPick(p.channel, p.value) }) {
+                SoftButton(onClick = { onPick(p.channel, p.value) }) {
                     Text("Wpisz do pól", style = MaterialTheme.typography.labelLarge)
                 }
             }

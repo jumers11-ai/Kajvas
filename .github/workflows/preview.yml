@@ -1,0 +1,29 @@
+name: UI preview
+on:
+  push:
+    branches: [ ui-preview ]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*PreviewShots*' --continue
+      - if: always()
+        run: |
+          pip install -q pillow
+          python3 - <<'P'
+          import glob,base64,io,re
+          from PIL import Image
+          for p in sorted(glob.glob('app/build/shots/*.png')):
+              im=Image.open(p).convert('RGB'); b=io.BytesIO(); im.save(b,'WEBP',quality=82); s=base64.b64encode(b.getvalue()).decode()
+              n=p.split('/')[-1][:-4]
+              for i in range(0,len(s),4000): print('@@%s@@%s'%(n,s[i:i+4000]))
+          for x in glob.glob('app/build/test-results/**/*.xml',recursive=True):
+              t=open(x,errors='ignore').read()
+              for m in re.findall(r'<failure message="(.{0,600})',t,re.S): print('FAILMSG',m)
+          P

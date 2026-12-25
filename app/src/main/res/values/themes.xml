@@ -1,10 +1,11 @@
 <resources>
     <!-- Wariant jasny (praca w pełnym słońcu): kolory muszą zgadzać się z LightScheme w Theme.kt, inaczej nad
-         kremowym interfejsem zostaje ciemny pasek stanu. Wariant ciemny leży w values-night/. -->
+         jasnym interfejsem zostaje ciemny pasek stanu. Wariant ciemny leży w values-night/. -->
     <style name="Theme.VagEdc" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#F4F1EA</item>
-        <item name="android:navigationBarColor">#F4F1EA</item>
-        <item name="android:windowBackground">#F4F1EA</item>
+        <item name="android:statusBarColor">#E9EDF1</item>
+        <item name="android:navigationBarColor">#E9EDF1</item>
+        <item name="android:windowBackground">#E9EDF1</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

@@ -17,7 +17,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,7 +80,7 @@ fun BlockPickerDialog(
                         textStyle = NumberStyle,
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedButton(onClick = {
+                    SoftButton(onClick = {
                         val g = typed.toIntOrNull()
                         if (g != null && g in 1..255) {
                             if (shown.none { it.group == g }) manual.add(g)
@@ -103,7 +102,7 @@ fun BlockPickerDialog(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(if (on) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                                 .clickable { if (on) selected.remove(b.group) else selected.add(b.group) }
                                 .padding(vertical = 2.dp),
