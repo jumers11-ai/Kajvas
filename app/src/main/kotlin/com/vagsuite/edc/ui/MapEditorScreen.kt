@@ -318,7 +318,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
         ) {
             Text(
                 if (selection.isEmpty)
-                    "Dotknij komórki; przytrzymaj i przeciągnij, żeby zaznaczyć blok (zwykłe przeciągnięcie przewija)."
+                    "Dotknij komórki albo przytrzymaj i przeciągnij blok."
                 else "Zaznaczono " + plKomorek(selection.size) +
                     "  (w${selection.minRow}–${selection.maxRow}, k${selection.minCol}–${selection.maxCol})",
                 style = MaterialTheme.typography.bodySmall,
@@ -360,7 +360,7 @@ fun MapEditorScreen(state: AppState, symbolName: String, address: Long) {
                 AssistChip(onClick = { edit.revertAll(); opsVersion++ }, label = { ChipLabel("przywróć") })
                 AssistChip(
                     onClick = { state.go(com.vagsuite.edc.Screen.Hex(table.address)) },
-                    label = { ChipLabel("podgląd bajtów") },
+                    label = { ChipLabel("bajty") },
                 )
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

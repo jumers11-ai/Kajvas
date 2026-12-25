@@ -156,16 +156,16 @@ fun RamProbeScreen(state: AppState) {
 
         SectionCard("Zanim sprawdzisz pojedynczy adres") {
             Text(
-                "Odmowa pod jednym adresem nie mowi, czy chroniony jest ten adres, czy sterownik nie obsluguje " +
-                    "odczytu pamieci w ogole. Skan sprawdza caly zakres C000\u2013FDFF samym ODCZYTEM, wiec " +
-                    "niczego nie zmienia, i te dwie rzeczy rozroznia: zaden adres \u2014 bloku nie ma, " +
-                    "czesc adresow \u2014 reszta jest chroniona.",
+                "Odmowa pod jednym adresem nie mówi, czy chroniony jest ten adres, czy sterownik nie obsługuje " +
+                    "odczytu pamięci w ogóle. Skan sprawdza cały zakres C000\u2013FDFF samym ODCZYTEM, więc " +
+                    "niczego nie zmienia, i te dwie rzeczy rozróżnia: żaden adres \u2014 bloku nie ma, " +
+                    "część adresów \u2014 reszta jest chroniona.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Switch(checked = useLogin, onCheckedChange = { useLogin = it })
                 Text(
-                    "Zaloguj sie kodem przed dostepem do pamieci",
+                    "Zaloguj się kodem przed dostępem do pamięci",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(start = 8.dp),
                 )
@@ -189,7 +189,7 @@ fun RamProbeScreen(state: AppState) {
                     result = null
                     scan = null
                     problem = null
-                    state.runJob("Skanowanie pamieci\u2026") {
+                    state.runJob("Skanowanie pamięci\u2026") {
                         val outcome = withContext(Dispatchers.IO) {
                             try {
                                 val denied = UsbConnector.ensurePermission(context)
@@ -210,14 +210,14 @@ fun RamProbeScreen(state: AppState) {
                                 }
                             },
                             onFailure = { e ->
-                                problem = e.message ?: "Skan nie doszedl do skutku."
+                                problem = e.message ?: "Skan nie doszedł do skutku."
                                 state.logLine(problem ?: "", error = true)
                             },
                         )
                     }
                 },
                 modifier = Modifier.padding(top = 8.dp),
-            ) { Text("Przeskanuj pamiec (tylko odczyt)", style = MaterialTheme.typography.labelLarge) }
+            ) { Text("Przeskanuj pamięć (tylko odczyt)", style = MaterialTheme.typography.labelLarge) }
         }
 
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -313,7 +313,7 @@ fun RamProbeScreen(state: AppState) {
                 } else {
                     Text(
                         "Jesli nie probowales jeszcze z logowaniem, wlacz je powyzej i przeskanuj jeszcze raz: " +
-                            "czesc sterownikow oddaje pamiec dopiero po zalogowaniu.",
+                            "część sterowników oddaje pamięć dopiero po zalogowaniu.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp),
